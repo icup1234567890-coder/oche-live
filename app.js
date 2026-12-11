@@ -25,9 +25,17 @@ const FLAGS={
   ITA:{n:'Italy',s:tri('#009246','#fff','#ce2b37',1)},
   LTU:{n:'Lithuania',s:tri('#fdb913','#006a44','#c1272d')},
   HUN:{n:'Hungary',s:tri('#ce2939','#fff','#477050')},
-  JPN:{n:'Japan',s:'<rect width="60" height="40" fill="#fff"/><circle cx="30" cy="20" r="12" fill="#bc002d"/>'}
+  JPN:{n:'Japan',s:'<rect width="60" height="40" fill="#fff"/><circle cx="30" cy="20" r="12" fill="#bc002d"/>'},
+  GBR:{n:'United Kingdom',s:'<rect width="60" height="40" fill="#012169"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="8"/><path d="M0 0L60 40M60 0L0 40" stroke="#c8102e" stroke-width="3"/><path d="M30 0V40M0 20H60" stroke="#fff" stroke-width="12"/><path d="M30 0V40M0 20H60" stroke="#c8102e" stroke-width="7"/>'},
+  CZE:{n:'Czechia',s:'<rect width="60" height="20" fill="#fff"/><rect y="20" width="60" height="20" fill="#d7141a"/><path d="M0 0L30 20L0 40Z" fill="#11457e"/>'},
+  FIN:{n:'Finland',s:'<rect width="60" height="40" fill="#fff"/><rect x="16" width="10" height="40" fill="#002f6c"/><rect y="15" width="60" height="10" fill="#002f6c"/>'},
+  USA:{n:'USA',s:Array.from({length:13},(_,i)=>`<rect y="${(i*40/13).toFixed(2)}" width="60" height="${(40/13+.05).toFixed(2)}" fill="${i%2?'#fff':'#b22234'}"/>`).join('')+'<rect width="26" height="21.6" fill="#3c3b6e"/>'}
 };
-const flagSVG=c=>FLAGS[c]&&FLAGS[c].s?`<svg viewBox="0 0 60 40" preserveAspectRatio="none">${FLAGS[c].s}</svg>`:'';
+const flagSVG=c=>{
+  const m=/^dc:([a-z]{2,4})$/.exec(c||''); // any other country: DartCounter's own flag picture
+  if(m)return`<img src="https://app.dartcounter.net/assets/images/flags/rect/${m[1]}.png" alt="" style="width:100%;height:100%;object-fit:cover">`;
+  return FLAGS[c]&&FLAGS[c].s?`<svg viewBox="0 0 60 40" preserveAspectRatio="none">${FLAGS[c].s}</svg>`:'';
+};
 
 /* ---------- checkout routes 2–170 ---------- */
 const ROUTES=(()=>{
@@ -239,7 +247,9 @@ function renderControl(){
 const LIVE={sSource:'source',sTitle:'title',sFoot:'footer',sBrand:'brand',sLogo:'logo',sPos:'pos',sScale:'scale',sGreen:'green',sDot:'dot'};
 function fillSettings(){
   const s=state.settings,ae=document.activeElement;const setv=(id,v)=>{if($(id)!==ae)$(id).value=v};
-  [0,1].forEach(i=>{setv('sN'+i,s.players[i].name);setv('sF'+i,s.players[i].flag)});
+  [0,1].forEach(i=>{const f=s.players[i].flag||'',sel=$('sF'+i);
+    if(f&&![...sel.options].some(o=>o.value===f)){const o=document.createElement('option');o.value=f;o.textContent='From DartCounter ('+f.replace('dc:','').toUpperCase()+')';sel.appendChild(o)}
+    setv('sN'+i,s.players[i].name);setv('sF'+i,f)});
   $('sStart').value=s.start;$('sFmt').value=s.format;$('sFTL').value=s.ftl;$('sFTS').value=s.fts;$('sLPS').value=s.lps;$('sFirst').value=s.first;
   for(const[id,k]of Object.entries(LIVE))setv(id,s[k]??'');
   $('sAnim').checked=s.anim;$('sLast').checked=s.lastTab;
