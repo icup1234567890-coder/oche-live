@@ -161,6 +161,15 @@ button,input,select{font:inherit;color:inherit}
           <h3>Cameras &amp; scenes</h3>
           <p class="hint" style="margin:0 0 10px">Pick your cameras, then build the scenes. Oche Live adds Board, Board + Player, Split, Player, Board Zoom, Replay and Starting Soon scenes to OBS and switches between them from the darts.</p>
           <div class="grid">
+            <label class="f">Format<select id="cFormat"><option value="landscape">Landscape 16:9 · YouTube, Twitch, Facebook</option><option value="portrait">Portrait 9:16 · Instagram, TikTok, Shorts</option></select></label>
+            <div class="f" style="justify-content:end"><button class="btn" id="btnFormat" style="padding:0 14px">Switch OBS to this format</button></div>
+          </div>
+          <details style="margin:8px 0 12px"><summary class="hint" style="cursor:pointer">Going live on Instagram or TikTok</summary>
+            <p class="hint" style="margin:8px 0 0"><b>Instagram:</b> needs a professional account with 1,000+ followers. On instagram.com click Create → Live video, choose your audience, then copy the Stream URL and Stream key into OBS → Settings → Stream → Service: Custom. The key changes every time you go live.</p>
+            <p class="hint" style="margin:6px 0 0"><b>TikTok:</b> needs LIVE access (usually 18+ and 1,000+ followers). Get the Server URL and Stream key from TikTok LIVE Center and paste them into OBS the same way.</p>
+            <p class="hint" style="margin:6px 0 0">Switching format changes OBS's canvas, so stop streaming and recording first. Your landscape scenes stay; switch back any time.</p>
+          </details>
+          <div class="grid">
             <label class="f">Board camera<select id="cBoard"></select></label>
             <label class="f">Player camera<select id="cPlayer"></select></label>
           </div>
@@ -478,6 +487,24 @@ button,input,select{font:inherit;color:inherit}
 .ck-s em{font-style:normal;font-family:Caveat,cursive;font-size:36px;font-weight:700;color:#ffe98a;white-space:nowrap;animation:ribbon 1s .4s ease-out both}
 .ck-f{margin-top:12px;font-family:Caveat,cursive;font-size:30px;opacity:.7;text-align:right}
 
+/* ===== portrait 1080x1920 (Instagram, TikTok): scoreboard mid-screen, clear of their top bar and comments ===== */
+.stage.vert{width:1080px;height:1920px}
+.vert .wrap{left:0;right:0;top:965px;bottom:auto;margin:0 auto;width:max-content;transform-origin:50% 0}
+.vert .co{display:none}
+.vert.t-broadcast .fp.on{display:flex}
+.t-broadcast .fp b{color:#fff;font-size:20px;letter-spacing:2px;text-transform:uppercase;text-shadow:0 2px 8px rgba(0,0,0,.8)}
+.t-broadcast .fp span{display:flex;align-items:center;gap:8px;padding:6px 16px;border-radius:8px;border:1px solid rgba(255,255,255,.2);background:linear-gradient(180deg,#3a3d44,#222429);color:var(--g);font-size:30px;font-weight:700;animation:chipIn .4s ease-out both}
+.t-broadcast .fp.fish span{color:#f6dc8e}
+.vert .fx-big{font-size:220px}.vert .fx-perfect{font-size:104px}.fx-perfect{font-size:150px}
+.vert .fx-sub{font-size:30px;letter-spacing:4px;text-align:center;padding:0 30px}
+.vert .fx-gs{font-size:84px}.vert .fx-l2{font-size:56px}
+.vert .fx-card strong{font-size:76px}.vert .fx-card{padding:36px 46px}
+.vert .fx>div{bottom:auto;height:950px}
+.vert .fx-pill{bottom:auto;top:770px}
+.vert .fx-fish{top:24%}
+.vert .soon{gap:34px;padding:0 50px;text-align:center}
+.vert .soon h1{font-size:118px}
+.vert .soon .vs{flex-direction:column;gap:6px;font-size:66px}
 /* ===== big moments (whole screen) ===== */
 .fx{position:absolute;inset:0;z-index:10;pointer-events:none;font-family:Barlow,sans-serif;color:#fff}
 .fx>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;animation:fxFade var(--d,3600ms) ease-out both}

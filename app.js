@@ -67,6 +67,8 @@ const $=id=>document.getElementById(id);
 const stage=$('stage');
 if(VIEW==='both')$('pvIn').appendChild(stage);
 if(VIEW==='control'||VIEW==='cam')stage.remove();
+const VERT=qs.get('layout')==='vertical'; // portrait 1080x1920 for Instagram / TikTok
+const SW=VERT?1080:1920,SH=VERT?1920:1080;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- state ---------- */
@@ -332,7 +334,7 @@ function trackHist(s){
 function renderOverlay(s){
   if(!stage.isConnected)return;
   const set=s.settings,sb=stage.querySelector('#sb'),theme=set.theme||'broadcast';
-  stage.className=`stage p-${set.pos||'br'} t-${theme}`;
+  stage.className=`stage ${VERT?'vert':'p-'+(set.pos||'br')} t-${theme}`;
   if(set.green&&set.green.toLowerCase()!==DEF_GREEN)stage.style.setProperty('--g',set.green);else stage.style.removeProperty('--g');
   stage.style.setProperty('--dot',set.dot||'#a43cff');
   stage.querySelector('.wrap').style.setProperty('--s',set.scale||1);
@@ -343,6 +345,7 @@ function renderOverlay(s){
   const fin=finishOf(s);
   if(GRID_THEMES.includes(theme))renderBoard(s,set,theme,fin);
   else setHTML(alt,theme==='minimal'?minimalHTML(s,set,fin):chalkHTML(s,set,fin));
+  if(VERT)fitPortrait(set,theme);
   // stats card
   const st=stage.querySelector('#st');st.classList.toggle('on',!!s.ui.stats);
   if(s.ui.stats){const [a,b]=s.players;
@@ -353,6 +356,12 @@ function renderOverlay(s){
   if(firstPaint){firstPaint=false;seenEv=s.event?s.event.id:-1;seenLast=s.last?s.last.id:-1;return}
   if(s.last&&s.last.id>seenLast){seenLast=s.last.id;if(set.lastTab&&GRID_THEMES.includes(theme))showLast(s.last)}
   if(s.event&&s.event.id>seenEv){seenEv=s.event.id;if(set.anim)playEvent(s,s.event)}
+}
+function fitPortrait(set,theme){
+  const wrap=stage.querySelector('.wrap'),el=GRID_THEMES.includes(theme)?stage.querySelector('#sb'):stage.querySelector('#alt').firstElementChild;
+  if(!el)return;
+  const w=el.offsetWidth||660,room=GRID_THEMES.includes(theme)?820:1000; // leave room for the last-score tab on board themes
+  wrap.style.setProperty('--s',Math.min((set.scale||1)*1.4,room/w).toFixed(3));
 }
 function renderBoard(s,set,theme,fin){
   setText(stage.querySelector('#hT'),headTitle(set));
@@ -455,7 +464,7 @@ function playEvent(s,ev){
       {const a=stage.querySelector('#alt');a.classList.remove('shake');void a.offsetWidth;a.classList.add('shake')}
       return fx(`<div class="fx-pill bust">BUST <span style="font-weight:600;font-size:34px;color:#fff;opacity:.8">${nm}</span></div>`,2400);
     case 'leg': case 'set': case 'match':{
-      if(ev.nine)return fx(`<div class="fx-pips">${'<i></i>'.repeat(9).replace(/<i><\/i>/g,(m,o)=>`<i style="animation-delay:${(o/7)*0.3}s"></i>`)}</div><div class="fx-big" style="font-size:150px;animation-delay:2.8s,0s">PERFECT LEG</div><div class="fx-sub" style="animation-delay:3.2s">Nine-darter · ${nm}</div>`,7500,'fx-glow');
+      if(ev.nine)return fx(`<div class="fx-pips">${'<i></i>'.repeat(9).replace(/<i><\/i>/g,(m,o)=>`<i style="animation-delay:${(o/7)*0.3}s"></i>`)}</div><div class="fx-big fx-perfect" style="animation-delay:2.8s,0s">PERFECT LEG</div><div class="fx-sub" style="animation-delay:3.2s">Nine-darter · ${nm}</div>`,7500,'fx-glow');
       if(ev.type==='match'){
         const P=s.players[ev.player],O=s.players[1-ev.player],score=set.format==='sets'?`${P.sets} – ${O.sets}`:`${P.legs} – ${O.legs}`;
         return fx(`${confetti(48)}<div class="fx-card"><small>Winner</small><strong>${nm}</strong><span>${score}</span><p>Avg ${avg(P)} · 180s ${P.t180} · High checkout ${P.hiCo||'–'}</p></div>`,9000);
@@ -468,7 +477,7 @@ function playEvent(s,ev){
 
 /* ---------- preview scaling ---------- */
 function fitPreview(){const box=$('pvIn');const k=box.clientWidth/1920;stage.style.transform=`scale(${k})`;box.style.height=(1080*k)+'px'}
-function fitOverlay(){const k=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform=k===1?'':`scale(${k})`}
+function fitOverlay(){const k=Math.min(innerWidth/SW,innerHeight/SH);stage.style.transform=k===1?'':`scale(${k})`}
 
 function render(){if(VIEW!=='overlay')renderControl();if(VIEW!=='control')renderOverlay(state)}
 
@@ -541,7 +550,7 @@ function camView(){
 /* ---------- starting soon screen ---------- */
 function renderSoon(s){
   const set=s.settings,theme=set.theme||'broadcast';
-  stage.className='stage t-'+theme;
+  stage.className=`stage t-${theme}${VERT?' vert':''}`;
   const p=i=>`<span>${flagSVG(set.players[i].flag)}${esc(set.players[i].name||('Player '+(i+1)))}</span>`;
   const html=`<div class="soon"><p>${esc(set.footer||'')}</p><h1>STARTING SOON</h1><div class="vs">${p(0)}<i>v</i>${p(1)}</div><p>${esc(headTitle(set))}</p><div class="dots"><b></b><b></b><b></b></div></div>`;
   if(stage.dataset.k!==html){stage.dataset.k=html;stage.innerHTML=html}
@@ -557,7 +566,7 @@ function bindCams(){
     const opts=r.items.map(i=>`<option value="${esc(i.value)}">${esc(i.label)}</option>`).join('');
     $('cBoard').innerHTML=opts;$('cPlayer').innerHTML=opts;
     $('cBoard').value=r.cams.board;$('cPlayer').value=r.cams.player;
-    $('cAuto').checked=r.cams.auto;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;
+    $('cAuto').checked=r.cams.auto;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;$('cFormat').value=r.cams.portrait?'portrait':'landscape';
     $('phones').innerHTML=r.phones.map(ph=>{
       let svg='';try{const q=qrcode(0,'M');q.addData(ph.push);q.make();svg=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(_){}
       return`<div class="phone"><div class="qr">${svg}</div><div><b>Phone camera ${ph.n}</b><a href="${esc(ph.push)}" target="_blank" rel="noopener">${esc(ph.push)}</a></div></div>`}).join('');
@@ -566,6 +575,13 @@ function bindCams(){
   const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked,spectate:$('cSpec').checked}}):Promise.resolve();
   ['cBoard','cPlayer','cAuto','cReplay','cDc','cSpec'].forEach(id=>$(id).addEventListener('change',save));
   $('btnCamList').onclick=()=>load();
+  $('btnFormat').onclick=async()=>{
+    const portrait=$('cFormat').value==='portrait';
+    $('btnFormat').disabled=true;if(!loaded)await load();await save();st(portrait?'Switching OBS to portrait 1080×1920…':'Switching OBS to landscape 1920×1080…');
+    const r=await ask({type:'setOrientation',portrait});$('btnFormat').disabled=false;
+    if(r&&r.ok){st(portrait?`OBS is now portrait with ${r.scenes} portrait scenes. Add your Instagram or TikTok stream key in OBS → Settings → Stream.`:`OBS is back to landscape with ${r.scenes} scenes.`);toast(portrait?'Portrait mode on':'Landscape mode on')}
+    else st((r&&r.error)||'Could not change format');
+  };
   $('btnScenes').onclick=async()=>{
     $('btnScenes').disabled=true;if(!loaded)await load();st('Building scenes in OBS…');await save();
     const r=await ask({type:'buildScenes'});$('btnScenes').disabled=false;
@@ -579,7 +595,7 @@ function bindCams(){
     if(!loaded)load();
     const r=await ask({type:'preview'});
     if(r&&r.ok){$('obsPrev').src=r.img;$('prevLabel').textContent=r.scene+(r.paused?' · auto switching paused for a minute':'');
-      document.querySelectorAll('#sceneBtns [data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='auto'?!r.paused:NAMES[b.dataset.k]===r.scene))}
+      document.querySelectorAll('#sceneBtns [data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='auto'?!r.paused:(r.key?b.dataset.k===r.key:NAMES[b.dataset.k]===r.scene)))}
   }
   setInterval(tick,1500);tick();
 }
