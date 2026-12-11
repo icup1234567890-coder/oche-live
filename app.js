@@ -366,7 +366,9 @@ function fitPortrait(set,theme){
   const wrap=stage.querySelector('.wrap'),el=GRID_THEMES.includes(theme)?stage.querySelector('#sb'):stage.querySelector('#alt').firstElementChild;
   if(!el)return;
   const w=el.offsetWidth||660,room=GRID_THEMES.includes(theme)?820:1000; // leave room for the last-score tab on board themes
-  wrap.style.setProperty('--s',Math.min((set.scale||1)*1.4,room/w).toFixed(3));
+  const s=Math.min((set.scale||1)*1.4,room/w,292/(el.offsetHeight||200)); // fit the strip between the cameras
+  wrap.style.setProperty('--s',s.toFixed(3));
+  wrap.style.top=Math.round(1156-(el.offsetHeight||200)*s/2)+'px'; // middle of the strip between the two cameras
 }
 function renderBoard(s,set,theme,fin){
   setText(stage.querySelector('#hT'),headTitle(set));
