@@ -71,7 +71,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 
 /* ---------- state ---------- */
 function defaults(){return{players:[{name:'Player 1',flag:'ENG'},{name:'Player 2',flag:'NED'}],start:501,format:'legs',ftl:6,fts:3,lps:3,first:0,
-  title:'',footer:'Live from the oche',brand:'OCHE LIVE',logo:'',pos:'br',scale:1,green:'#b9f227',dot:'#a43cff',anim:true,lastTab:true,source:'auto'}}
+  title:'',footer:'Live from the oche',brand:'OCHE LIVE',logo:'',pos:'br',scale:1,green:'#b9f227',dot:'#a43cff',anim:true,lastTab:true,source:'auto',theme:'broadcast'}}
 function newMatch(set,seq=0){
   return{settings:set,seq,thrower:set.first,legStarter:set.first,setStarter:set.first,winner:null,event:null,last:null,ui:{stats:false,hidden:false},
     players:set.players.map(()=>({rem:set.start,legs:0,sets:0,darts:0,scored:0,legDarts:0,t180:0,t140:0,t100:0,hiCo:0}))}
@@ -168,7 +168,7 @@ function checkout(i,score,darts){
   if(s.format==='sets'){
     if(p.legs>=s.lps){p.sets++;type='set';state.players.forEach(x=>x.legs=0);if(p.sets>=s.fts){type='match';state.winner=i}}
   }else if(p.legs>=s.ftl){type='match';state.winner=i}
-  state.event={id:nid(),type,player:i,value:score,darts:p.legDarts};
+  state.event={id:nid(),type,player:i,value:score,darts:p.legDarts,nine:s.start===501&&p.legDarts===9};
   state.last=null;
   if(state.winner==null){
     state.players.forEach(x=>{x.rem=s.start;x.legDarts=0});
@@ -244,7 +244,7 @@ function renderControl(){
 }
 
 /* ---------- settings ---------- */
-const LIVE={sSource:'source',sTitle:'title',sFoot:'footer',sBrand:'brand',sLogo:'logo',sPos:'pos',sScale:'scale',sGreen:'green',sDot:'dot'};
+const LIVE={sTheme:'theme',sSource:'source',sTitle:'title',sFoot:'footer',sBrand:'brand',sLogo:'logo',sPos:'pos',sScale:'scale',sGreen:'green',sDot:'dot'};
 function fillSettings(){
   const s=state.settings,ae=document.activeElement;const setv=(id,v)=>{if($(id)!==ae)$(id).value=v};
   [0,1].forEach(i=>{const f=s.players[i].flag||'',sel=$('sF'+i);
@@ -287,15 +287,21 @@ function renderLinks(){
 }
 
 /* ---------- overlay ---------- */
-let seenEv=-1,seenLast=-1,firstPaint=true,lastT;
+let seenEv=-1,seenLast=-1,firstPaint=true,lastT,fxT;
+const GRID_THEMES=['broadcast','retro','neon','gold'];
+const DEF_GREEN='#b9f227';
+const HIST=[];
 function buildOverlay(){
   stage.innerHTML=`<div class="wrap"><div class="sb" id="sb">
     <div class="st glass" id="st"></div>
     <div class="bn glass" id="bn"><div class="b"></div><div class="s"></div></div>
+    <div class="fp" id="fp"></div>
+    <div class="sbody">
     <div class="hd glass gr"><div class="h-title" id="hT"></div><div class="h-col h-sets">Sets</div><div class="h-col">Legs</div><div></div></div>
-    ${[0,1].map(i=>`<div class="row gr" id="r${i}"><div class="co glass"></div><div class="nm"><span class="t"></span><span class="dot"></span><span class="flag"></span></div><div class="num c-sets"></div><div class="num c-legs"></div><div class="num sc"></div><div class="last"></div></div>`).join('')}
+    ${[0,1].map(i=>`<div class="row gr" id="r${i}"><div class="co glass"></div><div class="nm"><span class="t"></span><span class="dot"></span><span class="flag"></span></div><div class="num c-sets"></div><div class="num c-legs"></div><div class="num sc"></div><div class="last"></div></div><div class="fs" id="fs${i}"></div>`).join('')}
     <div class="ft glass"><div class="tx" id="fT"></div><div class="brand" id="fB"></div></div>
-  </div></div>`;
+    </div>
+  </div><div class="alt" id="alt"></div></div><div class="fx" id="fx"></div>`;
 }
 function tween(el,val){
   const from=+el.dataset.v;el.dataset.v=val;cancelAnimationFrame(el._r);
@@ -305,15 +311,51 @@ function tween(el,val){
   el._r=requestAnimationFrame(step);
 }
 function setText(el,v){v=String(v);if(el.textContent!==v)el.textContent=v}
+function setHTML(el,html){if(el.dataset.k!==html){el.dataset.k=html;el.innerHTML=html}}
+const pname=(set,i)=>set.players[i].name||('Player '+(i+1));
+const headTitle=set=>set.title||set.dcTitle||(set.format==='sets'?`First to ${set.fts} Sets`:`First to ${set.ftl} Legs`);
+// what the player in throw needs, if they're on a finish
+function finishOf(s){
+  if(s.winner!=null)return null;
+  const i=s.thrower,p=s.players[i],r=ROUTES[p.rem];
+  return r?{i,rem:p.rem,route:r.route,darts:r.darts,fish:p.rem===170}:null;
+}
+// crossed-out score history for the chalkboard
+function trackHist(s){
+  s.players.forEach((p,i)=>{
+    const nm=pname(s.settings,i),h=HIST[i]||(HIST[i]={});
+    if(h.legs!==p.legs||h.sets!==p.sets||h.name!==nm){Object.assign(h,{legs:p.legs,sets:p.sets,name:nm,list:[],cur:p.rem});return}
+    if(p.rem<h.cur)h.list.push(h.cur);else if(p.rem>h.cur)h.list=[];
+    h.cur=p.rem;
+  });
+}
 function renderOverlay(s){
   if(!stage.isConnected)return;
-  const set=s.settings,sb=stage.querySelector('#sb');
-  stage.className='stage p-'+(set.pos||'br');
-  stage.style.setProperty('--g',set.green||'#b9f227');stage.style.setProperty('--dot',set.dot||'#a43cff');
+  const set=s.settings,sb=stage.querySelector('#sb'),theme=set.theme||'broadcast';
+  stage.className=`stage p-${set.pos||'br'} t-${theme}`;
+  if(set.green&&set.green.toLowerCase()!==DEF_GREEN)stage.style.setProperty('--g',set.green);else stage.style.removeProperty('--g');
+  stage.style.setProperty('--dot',set.dot||'#a43cff');
   stage.querySelector('.wrap').style.setProperty('--s',set.scale||1);
   sb.classList.toggle('sets',set.format==='sets');
   sb.classList.toggle('off',!!s.ui.hidden);
-  setText(stage.querySelector('#hT'),set.title||set.dcTitle||(set.format==='sets'?`First to ${set.fts} Sets`:`First to ${set.ftl} Legs`));
+  const alt=stage.querySelector('#alt');alt.style.display=s.ui.hidden?'none':'';
+  trackHist(s);
+  const fin=finishOf(s);
+  if(GRID_THEMES.includes(theme))renderBoard(s,set,theme,fin);
+  else setHTML(alt,theme==='minimal'?minimalHTML(s,set,fin):chalkHTML(s,set,fin));
+  // stats card
+  const st=stage.querySelector('#st');st.classList.toggle('on',!!s.ui.stats);
+  if(s.ui.stats){const [a,b]=s.players;
+    const rows=[['3-Dart Average',avg(a),avg(b)],['180s',a.t180,b.t180],['140+',a.t140,b.t140],['100+',a.t100,b.t100],['Highest Checkout',a.hiCo||'–',b.hiCo||'–']];
+    setHTML(st,`<div class="r hr"><b>${esc(set.players[0].name)}</b><span>Match Stats</span><b>${esc(set.players[1].name)}</b></div>`+
+      rows.map(r=>`<div class="r"><b>${r[1]}</b><span>${r[0]}</span><b>${r[2]}</b></div>`).join(''))}
+  // events
+  if(firstPaint){firstPaint=false;seenEv=s.event?s.event.id:-1;seenLast=s.last?s.last.id:-1;return}
+  if(s.last&&s.last.id>seenLast){seenLast=s.last.id;if(set.lastTab&&GRID_THEMES.includes(theme))showLast(s.last)}
+  if(s.event&&s.event.id>seenEv){seenEv=s.event.id;if(set.anim)playEvent(s,s.event)}
+}
+function renderBoard(s,set,theme,fin){
+  setText(stage.querySelector('#hT'),headTitle(set));
   setText(stage.querySelector('#fT'),set.footer||'');
   const fb=stage.querySelector('#fB'),bk=set.logo+'|'+set.brand;
   if(fb.dataset.k!==bk){fb.dataset.k=bk;fb.innerHTML='';
@@ -322,44 +364,106 @@ function renderOverlay(s){
   s.players.forEach((p,i)=>{
     const row=stage.querySelector('#r'+i),on=s.winner==null&&s.thrower===i;
     row.classList.toggle('on',on);
-    setText(row.querySelector('.t'),set.players[i].name||('Player '+(i+1)));
+    setText(row.querySelector('.t'),pname(set,i));
     const fl=row.querySelector('.flag');if(fl.dataset.f!==set.players[i].flag){fl.dataset.f=set.players[i].flag;fl.innerHTML=flagSVG(set.players[i].flag)}
     setText(row.querySelector('.c-sets'),p.sets);setText(row.querySelector('.c-legs'),p.legs);
     const sc=row.querySelector('.sc');if(+sc.dataset.v!==p.rem)tween(sc,p.rem);
-    const co=row.querySelector('.co'),r=on&&ROUTES[p.rem];
-    if(r)co.innerHTML=r.route.map(x=>`<span>${x}</span>`).join('');
-    co.classList.toggle('on',!!r);
+    const mine=fin&&fin.i===i;
+    // Broadcast: tab beside the row
+    const co=row.querySelector('.co');
+    if(mine)setHTML(co,fin.route.map(x=>`<span>${x}</span>`).join(''));
+    co.classList.toggle('on',!!mine);co.classList.toggle('fish',!!(mine&&fin.fish));
+    // Retro: strip under the row
+    const fs=stage.querySelector('#fs'+i);
+    if(mine)setHTML(fs,`<span>${esc(pname(set,i))} requires ${fin.rem}${fin.fish?' · the big fish':''}</span><i></i>${fin.route.map(x=>`<span>${x}</span>`).join('')}`);
+    fs.classList.toggle('on',!!mine);fs.classList.toggle('fish',!!(mine&&fin.fish));
   });
-  // stats card
-  const st=stage.querySelector('#st');st.classList.toggle('on',!!s.ui.stats);
-  if(s.ui.stats){const [a,b]=s.players;
-    const rows=[['3-Dart Average',avg(a),avg(b)],['180s',a.t180,b.t180],['140+',a.t140,b.t140],['100+',a.t100,b.t100],['Highest Checkout',a.hiCo||'–',b.hiCo||'–']];
-    st.innerHTML=`<div class="r hr"><b>${esc(set.players[0].name)}</b><span>Match Stats</span><b>${esc(set.players[1].name)}</b></div>`+
-      rows.map(r=>`<div class="r"><b>${r[1]}</b><span>${r[0]}</span><b>${r[2]}</b></div>`).join('')}
-  // events
-  if(firstPaint){firstPaint=false;seenEv=s.event?s.event.id:-1;seenLast=s.last?s.last.id:-1;return}
-  if(s.last&&s.last.id>seenLast){seenLast=s.last.id;if(set.lastTab)showLast(s.last)}
-  if(s.event&&s.event.id>seenEv){seenEv=s.event.id;if(set.anim)playEvent(s,s.event)}
+  // Neon and Gold: panel above the board
+  const fp=stage.querySelector('#fp'),showFp=!!fin&&!s.ui.stats;
+  if(fin){
+    const dart='<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 21l9-9M12 12l3-1 6-6-4 0 0-4-6 6-1 3z"/></svg>';
+    setHTML(fp,theme==='gold'
+      ?`<em>${fin.fish?'The big fish':'Checkout'}<strong>${fin.rem}</strong></em><div>${fin.route.map(x=>`<span>${x}</span>`).join('')}</div>`
+      :`<b>${fin.fish?'The big fish':fin.darts+'-dart finish'}</b>${fin.route.map(x=>`<span>${dart}${x}</span>`).join('')}`);
+  }
+  fp.classList.toggle('on',showFp);fp.classList.toggle('fish',!!(fin&&fin.fish));
+}
+function legDots(n,target,right){
+  if(!target||target>9)return`<span class="mn-l">Legs ${n}</span>`;
+  const d=Array.from({length:target},(_,k)=>`<i class="${(right?k>=target-n:k<n)?'f':''}"></i>`).join('');
+  return`<span class="mn-d" aria-label="${n} of ${target}">${d}</span>`;
+}
+function minimalHTML(s,set,fin){
+  const target=set.format==='sets'?set.fts:set.ftl;
+  const side=i=>{
+    const p=s.players[i],on=s.winner==null&&s.thrower===i,right=i===1;
+    const marks=set.format==='sets'?`<span class="mn-l">Sets ${p.sets} · Legs ${p.legs}</span>`:legDots(p.legs,target,right);
+    const who=`<div><span class="mn-n">${esc(pname(set,i))}</span>${marks}</div>`,flag=flagSVG(set.players[i].flag);
+    return`<div class="mn-p ${right?'r':''} ${on?'':'off'}">${right?who+flag:flag+who}</div>`;
+  };
+  const score=i=>{const on=s.winner==null&&s.thrower===i,f=fin&&fin.i===i;
+    return`<div class="mn-s ${on?'on':''}"><b>${s.players[i].rem}</b>${f?`<small class="${fin.fish?'fish':''}">${fin.route.join(' · ')}</small>`:''}</div>`};
+  return`<div class="mn">${side(0)}${score(0)}<div class="mn-m"><span>${esc(headTitle(set))}</span><i></i><span>${esc(set.footer||set.brand||'')}</span></div>${score(1)}${side(1)}</div>`;
+}
+function chalkHTML(s,set,fin){
+  const tally=n=>n?Array.from({length:Math.ceil(n/5)},(_,k)=>'I'.repeat(Math.min(5,n-k*5))).join(' '):'–';
+  const col=i=>{
+    const p=s.players[i],f=fin&&fin.i===i,h=(HIST[i]&&HIST[i].list||[]).slice(-4);
+    const marks=set.format==='sets'?`S${p.sets} · ${tally(p.legs)}`:tally(p.legs);
+    return`<div class="ck-p"><div class="ck-n"><span>${esc(pname(set,i))}</span><span>${marks}</span></div>
+      <div class="ck-o">${h.join(' · ')}</div>
+      <div class="ck-s"><b>${p.rem}</b>${f?`<svg viewBox="0 0 124 68" aria-hidden="true"><ellipse cx="50" cy="34" rx="46" ry="28" fill="none" stroke="${fin.fish?'#f6dc8e':'#ffe98a'}" stroke-width="3.5"/></svg><em>${fin.route.join(' → ')}</em>`:''}</div></div>`;
+  };
+  return`<div class="ck"><div class="ck-in"><div class="ck-h"><span>${esc(headTitle(set))}</span><span>legs</span></div>
+    <div class="ck-g">${col(0)}<i></i>${col(1)}</div><div class="ck-f">${esc(set.footer||'')}</div></div></div>`;
 }
 function showLast(l){
   stage.querySelectorAll('.last').forEach(e=>e.classList.remove('on'));
   const el=stage.querySelector('#r'+l.player+' .last');el.textContent=l.value;el.classList.toggle('bust',!!l.bust);
   void el.offsetWidth;el.classList.add('on');clearTimeout(lastT);lastT=setTimeout(()=>el.classList.remove('on'),3500);
 }
+// whole-screen moments
+function fx(html,ms,cls=''){
+  const box=stage.querySelector('#fx');clearTimeout(fxT);
+  box.innerHTML=`<div class="${cls}" style="--d:${ms}ms">${html}</div>`;
+  fxT=setTimeout(()=>{box.innerHTML=''},ms+50);
+}
+const FISH='<svg class="fx-fish" viewBox="0 0 64 32" aria-hidden="true"><path d="M4 16C14 4 34 2 46 16C34 30 14 28 4 16Z" fill="#f6dc8e"/><path d="M46 16L60 6V26Z" fill="#c9a24d"/><circle cx="14" cy="14" r="2.5" fill="#100e09"/></svg>';
+function confetti(n){
+  const cols=['#b9f227','#ff3df2','#19f0ff','#f6dc8e','#ffffff'];
+  return Array.from({length:n},(_,k)=>`<i class="fx-conf" style="left:${(k*97)%100}%;background:${cols[k%5]};animation-duration:${2.4+(k*37%20)/10}s;animation-delay:${(k*53%30)/10}s"></i>`).join('');
+}
 function playEvent(s,ev){
-  const nm=s.settings.players[ev.player].name||('Player '+(ev.player+1));
-  const M={
-    '180':['k180','180','One hundred and eighty! · '+nm,3800],
-    ton:['kton',ev.value,(ev.value>=140?'Ton-forty plus · ':'Ton plus · ')+nm,2600],
-    bust:['kbust','BUST',nm,2200],
-    leg:['kleg','GAME SHOT',`and the leg · ${nm} · ${ev.value} checkout${ev.darts?` · ${ev.darts} darts`:''}`,4200],
-    set:['kset','GAME SHOT',`and the set · ${nm} · ${ev.value} checkout`,4800],
-    match:['kmatch','GAME SHOT',`and the match · ${nm}`,7000]
-  }[ev.type];if(!M)return;
-  const bn=stage.querySelector('#bn');bn.className='bn glass '+M[0];
-  bn.querySelector('.b').textContent=M[1];bn.querySelector('.s').textContent=M[2];
-  bn.style.setProperty('--d',M[3]+'ms');void bn.offsetWidth;bn.classList.add('play');
-  if(ev.type==='180'||ev.type==='match'){const sb=stage.querySelector('#sb');sb.classList.remove('flash');void sb.offsetWidth;sb.classList.add('flash')}
+  const set=s.settings,theme=set.theme||'broadcast',grid=GRID_THEMES.includes(theme);
+  const nm=esc(pname(set,ev.player)),sb=stage.querySelector('#sb');
+  const banner=(k,b,sub,ms)=>{const bn=stage.querySelector('#bn');bn.className='bn glass '+k;
+    bn.querySelector('.b').textContent=b;bn.querySelector('.s').textContent=sub;
+    bn.style.setProperty('--d',ms+'ms');void bn.offsetWidth;bn.classList.add('play')};
+  const flash=()=>{sb.classList.remove('flash');void sb.offsetWidth;sb.classList.add('flash')};
+  clearTimeout(fxT);stage.querySelector('#fx').innerHTML=''; // a new moment replaces the last one
+  switch(ev.type){
+    case '180':
+      flash();
+      return fx(`<div class="fx-rays"></div><div class="fx-big">180</div><div class="fx-sub">One hundred and eighty · ${nm}</div>`,3800,'fx-glow');
+    case 'ton':{
+      const sub=(ev.value>=140?'Ton-forty plus · ':'Ton plus · ')+pname(set,ev.player);
+      if(grid)return banner('kton',ev.value,sub,2600);
+      return fx(`<div class="fx-pill">${ev.value} <span style="font-weight:600;font-size:34px;opacity:.8">${nm}</span></div>`,2600);
+    }
+    case 'bust':
+      if(grid){sb.classList.remove('bust');void sb.offsetWidth;sb.classList.add('bust');return banner('kbust','BUST',pname(set,ev.player),2200)}
+      {const a=stage.querySelector('#alt');a.classList.remove('shake');void a.offsetWidth;a.classList.add('shake')}
+      return fx(`<div class="fx-pill bust">BUST <span style="font-weight:600;font-size:34px;color:#fff;opacity:.8">${nm}</span></div>`,2400);
+    case 'leg': case 'set': case 'match':{
+      if(ev.nine)return fx(`<div class="fx-pips">${'<i></i>'.repeat(9).replace(/<i><\/i>/g,(m,o)=>`<i style="animation-delay:${(o/7)*0.3}s"></i>`)}</div><div class="fx-big" style="font-size:150px;animation-delay:2.8s,0s">PERFECT LEG</div><div class="fx-sub" style="animation-delay:3.2s">Nine-darter · ${nm}</div>`,7500,'fx-glow');
+      if(ev.type==='match'){
+        const P=s.players[ev.player],O=s.players[1-ev.player],score=set.format==='sets'?`${P.sets} – ${O.sets}`:`${P.legs} – ${O.legs}`;
+        return fx(`${confetti(48)}<div class="fx-card"><small>Winner</small><strong>${nm}</strong><span>${score}</span><p>Avg ${avg(P)} · 180s ${P.t180} · High checkout ${P.hiCo||'–'}</p></div>`,9000);
+      }
+      if(ev.value===170)return fx(`${FISH}<div class="fx-big">170</div><div class="fx-sub">The big fish · ${nm}</div>`,5200,'fx-gold');
+      return fx(`<div class="fx-band"><div class="fx-gs">GAME SHOT</div><div class="fx-l1">and the ${ev.type} · ${nm}</div><div class="fx-l2">${ev.value} checkout</div></div>`,4200);
+    }
+  }
 }
 
 /* ---------- preview scaling ---------- */
