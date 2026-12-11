@@ -530,6 +530,11 @@ function camView(){
       else if(d.type==='nostream'||d.type==='blocked'){show(null);later(4000)}
     }});
   function later(ms){clearTimeout(helloT);helloT=setTimeout(hello,ms)}
+  // watchdog: if the picture stops moving for 4 seconds, ask for a fresh connection
+  let lastFrame=performance.now();
+  const onFrame=()=>{lastFrame=performance.now();v.requestVideoFrameCallback(onFrame)};
+  if(v.requestVideoFrameCallback)v.requestVideoFrameCallback(onFrame);
+  setInterval(()=>{if(live&&v.srcObject&&performance.now()-lastFrame>4000){live=false;lastFrame=performance.now();hello()}},1000);
   function hello(){if(live)return;c.broadcast({app:'oche-live',kind:'cam-hello',cam:which,rid}).catch(()=>{});later(5000)}
   c.connect();
 }
