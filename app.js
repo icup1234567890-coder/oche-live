@@ -66,7 +66,7 @@ document.body.classList.add('view-'+VIEW);
 const $=id=>document.getElementById(id);
 const stage=$('stage');
 if(VIEW==='both')$('pvIn').appendChild(stage);
-if(VIEW==='control')stage.remove();
+if(VIEW==='control'||VIEW==='cam')stage.remove();
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 /* ---------- state ---------- */
@@ -90,7 +90,7 @@ const Sync={mode:'local',server:false,bc:null,obs:null,obsStatus:'',
       try{const port=chrome.runtime.connect({name:'app'});setInterval(()=>{try{port.postMessage({ping:1})}catch(_){}},20000)}catch(_){}
       try{const r=await chrome.runtime.sendMessage({type:'getState'});this.obsStatus=r&&r.obs||'';this.cfg=r&&r.cfg||{};return r&&r.state}catch(e){return null}
     }
-    if(VIEW==='overlay'&&(HASH.has('pw')||HASH.has('obs'))){this.mode='obs';
+    if((VIEW==='overlay'||VIEW==='soon')&&(HASH.has('pw')||HASH.has('obs'))){this.mode='obs';
       try{const raw=localStorage.getItem(LS);if(raw)return JSON.parse(raw)}catch(e){}
       return null;
     }
@@ -506,13 +506,88 @@ function overlayHint(st){
   h.textContent=msg;
 }
 
+/* ---------- camera page (a DartCounter feed inside OBS) ---------- */
+function camView(){
+  const which=qs.get('cam')==='player'?'player':'board',rid=Math.random().toString(36).slice(2,12);
+  const v=document.createElement('video');v.className='camv';v.autoplay=true;v.muted=true;v.playsInline=true;document.body.appendChild(v);
+  let pc=null,live=false,helloT;
+  const c=new OBSClient({host:HASH.get('host')||'127.0.0.1',port:+(HASH.get('port')||4455),password:HASH.get('pw')||'',
+    onStatus:st=>{if(st==='connected')hello()},
+    onEvent:async d=>{
+      if(!d||d.app!=='oche-live'||d.kind!=='rtc'||d.rid!==rid)return;
+      if(d.type==='offer'){
+        try{pc&&pc.close()}catch(_){}
+        pc=new RTCPeerConnection({iceServers:[]});
+        pc.ontrack=e=>{v.srcObject=e.streams[0]||new MediaStream([e.track]);v.play().catch(()=>{})};
+        pc.onicecandidate=e=>{if(e.candidate)c.broadcast({app:'oche-live',kind:'rtc-up',rid,type:'ice',cand:e.candidate.toJSON()}).catch(()=>{})};
+        pc.onconnectionstatechange=()=>{live=pc.connectionState==='connected';if(['failed','disconnected','closed'].includes(pc.connectionState)){v.srcObject=null;later(2000)}};
+        await pc.setRemoteDescription(d.sdp);await pc.setLocalDescription(await pc.createAnswer());
+        c.broadcast({app:'oche-live',kind:'rtc-up',rid,type:'answer',sdp:pc.localDescription.toJSON()}).catch(()=>{});
+      }else if(d.type==='ice'&&pc)pc.addIceCandidate(d.cand).catch(()=>{});
+      else if(d.type==='nostream'||d.type==='blocked'){v.srcObject=null;later(4000)}
+    }});
+  function later(ms){clearTimeout(helloT);helloT=setTimeout(hello,ms)}
+  function hello(){if(live)return;c.broadcast({app:'oche-live',kind:'cam-hello',cam:which,rid}).catch(()=>{});later(5000)}
+  c.connect();
+}
+/* ---------- starting soon screen ---------- */
+function renderSoon(s){
+  const set=s.settings,theme=set.theme||'broadcast';
+  stage.className='stage t-'+theme;
+  const p=i=>`<span>${flagSVG(set.players[i].flag)}${esc(set.players[i].name||('Player '+(i+1)))}</span>`;
+  const html=`<div class="soon"><p>${esc(set.footer||'')}</p><h1>STARTING SOON</h1><div class="vs">${p(0)}<i>v</i>${p(1)}</div><p>${esc(headTitle(set))}</p><div class="dots"><b></b><b></b><b></b></div></div>`;
+  if(stage.dataset.k!==html){stage.dataset.k=html;stage.innerHTML=html}
+}
+/* ---------- cameras & scenes controls (extension page) ---------- */
+function bindCams(){
+  $('camCard').style.display='';
+  const ask=m=>chrome.runtime.sendMessage(m).catch(()=>null);
+  const st=t=>{$('camStatus').textContent=t||''};
+  let loaded=false;
+  async function load(){
+    const r=await ask({type:'listCams'});if(!r||!r.items)return;
+    const opts=r.items.map(i=>`<option value="${esc(i.value)}">${esc(i.label)}</option>`).join('');
+    $('cBoard').innerHTML=opts;$('cPlayer').innerHTML=opts;
+    $('cBoard').value=r.cams.board;$('cPlayer').value=r.cams.player;
+    $('cAuto').checked=r.cams.auto;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;
+    $('phones').innerHTML=r.phones.map(ph=>{
+      let svg='';try{const q=qrcode(0,'M');q.addData(ph.push);q.make();svg=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(_){}
+      return`<div class="phone"><div class="qr">${svg}</div><div><b>Phone camera ${ph.n}</b><a href="${esc(ph.push)}" target="_blank" rel="noopener">${esc(ph.push)}</a></div></div>`}).join('');
+    st(r.note||'');loaded=true;
+  }
+  const save=()=>ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked}});
+  ['cBoard','cPlayer','cAuto','cReplay','cDc'].forEach(id=>$(id).addEventListener('change',save));
+  $('btnCamList').onclick=()=>load();
+  $('btnScenes').onclick=async()=>{
+    $('btnScenes').disabled=true;st('Building scenes in OBS…');await save();
+    const r=await ask({type:'buildScenes'});$('btnScenes').disabled=false;
+    if(r&&r.ok){st(`Done: ${r.scenes} scenes added to OBS. ${r.replayNote||''}`);toast('Scenes built in OBS')}else st('Could not build scenes: '+((r&&r.error)||'not connected to OBS'));
+  };
+  $('sceneBtns').onclick=async e=>{const b=e.target.closest('[data-k]');if(!b)return;await ask({type:'switchScene',key:b.dataset.k});tick()};
+  chrome.runtime.onMessage.addListener(m=>{if(m&&m.type==='camStatus')st(m.text);if(m&&m.type==='obsStatus'&&m.status==='connected'&&!loaded)load()});
+  const NAMES={board:'Oche Live · Board',duo:'Oche Live · Board + Player',split:'Oche Live · Split',player:'Oche Live · Player',zoom:'Oche Live · Board Zoom',soon:'Oche Live · Starting Soon'};
+  async function tick(){
+    if(document.hidden||Sync.obsStatus!=='connected')return;
+    if(!loaded)load();
+    const r=await ask({type:'preview'});
+    if(r&&r.ok){$('obsPrev').src=r.img;$('prevLabel').textContent=r.scene+(r.paused?' · auto switching paused for a minute':'');
+      document.querySelectorAll('#sceneBtns [data-k]').forEach(b=>b.classList.toggle('on',b.dataset.k==='auto'?!r.paused:NAMES[b.dataset.k]===r.scene))}
+  }
+  setInterval(tick,1500);tick();
+}
+
 /* ---------- boot ---------- */
 (async()=>{
-  if(VIEW!=='control')buildOverlay();
+  if(VIEW==='cam')return camView();
+  if(VIEW!=='control'&&VIEW!=='soon')buildOverlay();
   const saved=await Sync.init();
   if(saved&&saved.players&&saved.settings){state=saved;state.settings={...defaults(),...saved.settings}}
   $('conn').classList.toggle('live',Sync.server);
   $('conn').querySelector('span').textContent=Sync.server?'Live sync to server':'Local mode';
+  if(VIEW==='soon'){
+    fitOverlay();addEventListener('resize',fitOverlay);
+    renderSoon(state);Sync.subscribe(s=>{state=s;state.settings={...defaults(),...s.settings};renderSoon(state)});return;
+  }
   if(VIEW==='overlay'){
     fitOverlay();addEventListener('resize',fitOverlay);
     if(Sync.mode==='obs'){const h=document.createElement('div');h.id='ovHint';h.className='ovhint';stage.appendChild(h);
@@ -520,7 +595,7 @@ function overlayHint(st){
     renderOverlay(state);Sync.subscribe(s=>{state=s;renderOverlay(s)},st=>{if(st==='connected'||stage.querySelector('#ovHint')?.textContent)overlayHint(st)});return;
   }
   buildControls();fillSettings();renderLinks();
-  if(Sync.mode==='ext')bindObs();
+  if(Sync.mode==='ext'){bindObs();bindCams()}
   if(Sync.mode==='server'||Sync.mode==='ext')Sync.subscribe(s=>{if(s.from===CLIENT||!s.settings)return;state=s;state.settings={...defaults(),...s.settings};history=[];render();fillSettings()},showObs);
   if(VIEW==='both'){const ro=new ResizeObserver(fitPreview);ro.observe($('pvIn'));fitPreview()}
   render();

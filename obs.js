@@ -21,7 +21,7 @@
       ws.onmessage = async e => {
         let m; try { m = JSON.parse(e.data); } catch (_) { return; }
         if (m.op === 0) { // Hello
-          const d = { rpcVersion: 1, eventSubscriptions: 1 }; // 1 = General events (includes CustomEvent)
+          const d = { rpcVersion: 1, eventSubscriptions: this.o.events || 1 }; // 1 = General (CustomEvent); 4 Scenes; 64 Outputs; 256 MediaInputs
           const a = m.d && m.d.authentication;
           if (a) {
             if (!this.o.password) { this.status('needs-password'); this.stopped = true; ws.close(); return; }
@@ -32,6 +32,7 @@
           this.ready = true; this.retry = 1500; this.status('connected', m.d);
         } else if (m.op === 5) { // Event
           if (m.d.eventType === 'CustomEvent' && this.o.onEvent) this.o.onEvent(m.d.eventData || {});
+          else if (this.o.onAny) this.o.onAny(m.d.eventType, m.d.eventData || {});
         } else if (m.op === 7) { // RequestResponse
           const p = this.pending.get(m.d.requestId); if (!p) return;
           this.pending.delete(m.d.requestId);
