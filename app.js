@@ -509,7 +509,10 @@ function overlayHint(st){
 /* ---------- camera page (a DartCounter feed inside OBS) ---------- */
 function camView(){
   const which=qs.get('cam')==='player'?'player':'board',rid=Math.random().toString(36).slice(2,12);
-  const v=document.createElement('video');v.className='camv';v.autoplay=true;v.muted=true;v.playsInline=true;document.body.appendChild(v);
+  // the whole picture, fitted without cropping, over a blurred copy that fills the widescreen edges
+  const mk=c=>{const e=document.createElement('video');e.className=c;e.autoplay=true;e.muted=true;e.playsInline=true;document.body.appendChild(e);return e};
+  const bg=mk('camv bg'),v=mk('camv');
+  const show=st=>{v.srcObject=st;bg.srcObject=st;if(st){v.play().catch(()=>{});bg.play().catch(()=>{})}};
   let pc=null,live=false,helloT;
   const c=new OBSClient({host:HASH.get('host')||'127.0.0.1',port:+(HASH.get('port')||4455),password:HASH.get('pw')||'',
     onStatus:st=>{if(st==='connected')hello()},
@@ -518,13 +521,13 @@ function camView(){
       if(d.type==='offer'){
         try{pc&&pc.close()}catch(_){}
         pc=new RTCPeerConnection({iceServers:[]});
-        pc.ontrack=e=>{v.srcObject=e.streams[0]||new MediaStream([e.track]);v.play().catch(()=>{})};
+        pc.ontrack=e=>show(e.streams[0]||new MediaStream([e.track]));
         pc.onicecandidate=e=>{if(e.candidate)c.broadcast({app:'oche-live',kind:'rtc-up',rid,type:'ice',cand:e.candidate.toJSON()}).catch(()=>{})};
-        pc.onconnectionstatechange=()=>{live=pc.connectionState==='connected';if(['failed','disconnected','closed'].includes(pc.connectionState)){v.srcObject=null;later(2000)}};
+        pc.onconnectionstatechange=()=>{live=pc.connectionState==='connected';if(['failed','disconnected','closed'].includes(pc.connectionState)){show(null);later(2000)}};
         await pc.setRemoteDescription(d.sdp);await pc.setLocalDescription(await pc.createAnswer());
         c.broadcast({app:'oche-live',kind:'rtc-up',rid,type:'answer',sdp:pc.localDescription.toJSON()}).catch(()=>{});
       }else if(d.type==='ice'&&pc)pc.addIceCandidate(d.cand).catch(()=>{});
-      else if(d.type==='nostream'||d.type==='blocked'){v.srcObject=null;later(4000)}
+      else if(d.type==='nostream'||d.type==='blocked'){show(null);later(4000)}
     }});
   function later(ms){clearTimeout(helloT);helloT=setTimeout(hello,ms)}
   function hello(){if(live)return;c.broadcast({app:'oche-live',kind:'cam-hello',cam:which,rid}).catch(()=>{});later(5000)}

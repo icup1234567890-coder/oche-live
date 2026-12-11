@@ -253,7 +253,8 @@ button,input,select{font:inherit;color:inherit}
 .view-overlay .stage{position:fixed}
 .view-cam,.view-soon{background:transparent;overflow:hidden}
 .view-cam .app,.view-soon .app{display:none}
-.camv{position:fixed;inset:0;width:100vw;height:100vh;object-fit:cover;background:transparent}
+.camv{position:fixed;inset:0;width:100vw;height:100vh;object-fit:contain;background:transparent}
+.camv.bg{object-fit:cover;filter:blur(40px) brightness(.55);transform:scale(1.15)}
 .view-soon .stage{position:fixed}
 .soon{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:28px;color:#fff;font-family:Barlow,sans-serif;background:radial-gradient(70% 80% at 50% 40%,#262b38,#0e1015 70%)}
 .soon h1{margin:0;font-size:150px;font-weight:900;letter-spacing:4px;line-height:1;background:linear-gradient(90deg,#fff 20%,var(--g) 50%,#fff 80%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:fxShim 3s linear infinite}
