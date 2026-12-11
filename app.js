@@ -73,7 +73,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 
 /* ---------- state ---------- */
 function defaults(){return{players:[{name:'Player 1',flag:'ENG'},{name:'Player 2',flag:'NED'}],start:501,format:'legs',ftl:6,fts:3,lps:3,first:0,
-  title:'',footer:'Live from the oche',brand:'OCHE LIVE',logo:'',pos:'br',scale:1,green:'#b9f227',dot:'#a43cff',anim:true,lastTab:true,source:'auto',theme:'broadcast'}}
+  title:'',footer:'Live from the oche',brand:'OCHE LIVE',logo:'',pos:'br',scale:1,green:'#b9f227',dot:'#a43cff',anim:true,speed:'fast',lastTab:true,source:'auto',theme:'broadcast'}}
 function newMatch(set,seq=0){
   return{settings:set,seq,thrower:set.first,legStarter:set.first,setStarter:set.first,winner:null,event:null,last:null,ui:{stats:false,hidden:false},
     players:set.players.map(()=>({rem:set.start,legs:0,sets:0,darts:0,scored:0,legDarts:0,t180:0,t140:0,t100:0,hiCo:0}))}
@@ -246,7 +246,7 @@ function renderControl(){
 }
 
 /* ---------- settings ---------- */
-const LIVE={sTheme:'theme',sSource:'source',sTitle:'title',sFoot:'footer',sBrand:'brand',sLogo:'logo',sPos:'pos',sScale:'scale',sGreen:'green',sDot:'dot'};
+const LIVE={sTheme:'theme',sSource:'source',sTitle:'title',sFoot:'footer',sBrand:'brand',sLogo:'logo',sPos:'pos',sScale:'scale',sGreen:'green',sDot:'dot',sSpeed:'speed'};
 function fillSettings(){
   const s=state.settings,ae=document.activeElement;const setv=(id,v)=>{if($(id)!==ae)$(id).value=v};
   [0,1].forEach(i=>{const f=s.players[i].flag||'',sel=$('sF'+i);
@@ -305,10 +305,15 @@ function buildOverlay(){
     </div>
   </div><div class="alt" id="alt"></div></div><div class="fx" id="fx"></div>`;
 }
+// animation speed: Snappy runs every overlay animation and transition 1.7× faster
+const RATE=()=>(state&&state.settings&&state.settings.speed==='normal')?1:1.7;
+function speedUp(root){try{for(const a of root.getAnimations({subtree:true}))if(a.playbackRate!==RATE())a.playbackRate=RATE()}catch(_){}}
+document.addEventListener('transitionrun',e=>speedUp(e.target));
+document.addEventListener('animationstart',e=>speedUp(e.target));
 function tween(el,val){
   const from=+el.dataset.v;el.dataset.v=val;cancelAnimationFrame(el._r);
   if(isNaN(from)||val>=from||!state.settings.anim){el.textContent=val;return}
-  const t0=performance.now(),d=700;
+  const t0=performance.now(),d=700/RATE();
   const step=t=>{const k=Math.min(1,(t-t0)/d),e=1-(1-k)**3;el.textContent=Math.round(from+(val-from)*e);if(k<1)el._r=requestAnimationFrame(step)};
   el._r=requestAnimationFrame(step);
 }
@@ -429,13 +434,13 @@ function chalkHTML(s,set,fin){
 function showLast(l){
   stage.querySelectorAll('.last').forEach(e=>e.classList.remove('on'));
   const el=stage.querySelector('#r'+l.player+' .last');el.textContent=l.value;el.classList.toggle('bust',!!l.bust);
-  void el.offsetWidth;el.classList.add('on');clearTimeout(lastT);lastT=setTimeout(()=>el.classList.remove('on'),3500);
+  void el.offsetWidth;el.classList.add('on');clearTimeout(lastT);lastT=setTimeout(()=>el.classList.remove('on'),RATE()>1?2800:3500);
 }
 // whole-screen moments
 function fx(html,ms,cls=''){
   const box=stage.querySelector('#fx');clearTimeout(fxT);
-  box.innerHTML=`<div class="${cls}" style="--d:${ms}ms">${html}</div>`;
-  fxT=setTimeout(()=>{box.innerHTML=''},ms+50);
+  box.innerHTML=`<div class="${cls}" style="--d:${ms}ms">${html}</div>`;speedUp(box);
+  fxT=setTimeout(()=>{box.innerHTML=''},ms/RATE()+50);
 }
 const FISH='<svg class="fx-fish" viewBox="0 0 64 32" aria-hidden="true"><path d="M4 16C14 4 34 2 46 16C34 30 14 28 4 16Z" fill="#f6dc8e"/><path d="M46 16L60 6V26Z" fill="#c9a24d"/><circle cx="14" cy="14" r="2.5" fill="#100e09"/></svg>';
 function confetti(n){
@@ -566,14 +571,14 @@ function bindCams(){
     const opts=r.items.map(i=>`<option value="${esc(i.value)}">${esc(i.label)}</option>`).join('');
     $('cBoard').innerHTML=opts;$('cPlayer').innerHTML=opts;
     $('cBoard').value=r.cams.board;$('cPlayer').value=r.cams.player;
-    $('cAuto').checked=r.cams.auto;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;$('cFormat').value=r.cams.portrait?'portrait':'landscape';
+    $('cAuto').checked=r.cams.auto;$('cZoom').checked=r.cams.zoom!==false;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;$('cFormat').value=r.cams.portrait?'portrait':'landscape';
     $('phones').innerHTML=r.phones.map(ph=>{
       let svg='';try{const q=qrcode(0,'M');q.addData(ph.push);q.make();svg=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(_){}
       return`<div class="phone"><div class="qr">${svg}</div><div><b>Phone camera ${ph.n}</b><a href="${esc(ph.push)}" target="_blank" rel="noopener">${esc(ph.push)}</a></div></div>`}).join('');
     st(r.note||'');loaded=true;
   }
-  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked,spectate:$('cSpec').checked}}):Promise.resolve();
-  ['cBoard','cPlayer','cAuto','cReplay','cDc','cSpec'].forEach(id=>$(id).addEventListener('change',save));
+  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,zoom:$('cZoom').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked,spectate:$('cSpec').checked}}):Promise.resolve();
+  ['cBoard','cPlayer','cAuto','cZoom','cReplay','cDc','cSpec'].forEach(id=>$(id).addEventListener('change',save));
   $('btnCamList').onclick=()=>load();
   $('btnFormat').onclick=async()=>{
     const portrait=$('cFormat').value==='portrait';
