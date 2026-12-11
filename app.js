@@ -549,14 +549,14 @@ function bindCams(){
     const opts=r.items.map(i=>`<option value="${esc(i.value)}">${esc(i.label)}</option>`).join('');
     $('cBoard').innerHTML=opts;$('cPlayer').innerHTML=opts;
     $('cBoard').value=r.cams.board;$('cPlayer').value=r.cams.player;
-    $('cAuto').checked=r.cams.auto;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;
+    $('cAuto').checked=r.cams.auto;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;
     $('phones').innerHTML=r.phones.map(ph=>{
       let svg='';try{const q=qrcode(0,'M');q.addData(ph.push);q.make();svg=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(_){}
       return`<div class="phone"><div class="qr">${svg}</div><div><b>Phone camera ${ph.n}</b><a href="${esc(ph.push)}" target="_blank" rel="noopener">${esc(ph.push)}</a></div></div>`}).join('');
     st(r.note||'');loaded=true;
   }
-  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked}}):Promise.resolve();
-  ['cBoard','cPlayer','cAuto','cReplay','cDc'].forEach(id=>$(id).addEventListener('change',save));
+  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked,spectate:$('cSpec').checked}}):Promise.resolve();
+  ['cBoard','cPlayer','cAuto','cReplay','cDc','cSpec'].forEach(id=>$(id).addEventListener('change',save));
   $('btnCamList').onclick=()=>load();
   $('btnScenes').onclick=async()=>{
     $('btnScenes').disabled=true;if(!loaded)await load();st('Building scenes in OBS…');await save();
