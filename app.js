@@ -555,11 +555,11 @@ function bindCams(){
       return`<div class="phone"><div class="qr">${svg}</div><div><b>Phone camera ${ph.n}</b><a href="${esc(ph.push)}" target="_blank" rel="noopener">${esc(ph.push)}</a></div></div>`}).join('');
     st(r.note||'');loaded=true;
   }
-  const save=()=>ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked}});
+  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked}}):Promise.resolve();
   ['cBoard','cPlayer','cAuto','cReplay','cDc'].forEach(id=>$(id).addEventListener('change',save));
   $('btnCamList').onclick=()=>load();
   $('btnScenes').onclick=async()=>{
-    $('btnScenes').disabled=true;st('Building scenes in OBS…');await save();
+    $('btnScenes').disabled=true;if(!loaded)await load();st('Building scenes in OBS…');await save();
     const r=await ask({type:'buildScenes'});$('btnScenes').disabled=false;
     if(r&&r.ok){st(`Done: ${r.scenes} scenes added to OBS. ${r.replayNote||''}`);toast('Scenes built in OBS')}else st('Could not build scenes: '+((r&&r.error)||'not connected to OBS'));
   };
