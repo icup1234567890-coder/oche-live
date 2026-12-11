@@ -176,6 +176,9 @@ button,input,select{font:inherit;color:inherit}
           <div class="tog" style="margin-top:10px">
             <label><input type="checkbox" id="cAuto"> Switch cameras automatically</label>
             <label><input type="checkbox" id="cZoom"> Zoom in on the board when a player is on a finish</label>
+            <label><input type="checkbox" id="cSeg"> On a one-dart finish (40, 32, bull…) cut in on that exact double. Finds the numbers on each board by itself</label>
+            <div class="row" style="gap:10px;align-items:center;margin:4px 0 8px"><button class="btn" id="btnBoard" style="padding:0 14px">Check board detection</button><span class="hint" id="boardMsg"></span></div>
+            <canvas id="boardView" style="display:none;width:100%;max-width:640px;border-radius:10px;margin-bottom:10px"></canvas>
             <label><input type="checkbox" id="cReplay"> Instant replays (180s, big finishes, sets)</label>
             <label><input type="checkbox" id="cDc"> Use DartCounter cameras</label>
             <label><input type="checkbox" id="cSpec"> Also use cameras from matches I'm spectating (only with the players' OK)</label>

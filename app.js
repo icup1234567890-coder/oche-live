@@ -571,15 +571,28 @@ function bindCams(){
     const opts=r.items.map(i=>`<option value="${esc(i.value)}">${esc(i.label)}</option>`).join('');
     $('cBoard').innerHTML=opts;$('cPlayer').innerHTML=opts;
     $('cBoard').value=r.cams.board;$('cPlayer').value=r.cams.player;
-    $('cAuto').checked=r.cams.auto;$('cZoom').checked=r.cams.zoom!==false;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;$('cFormat').value=r.cams.portrait?'portrait':'landscape';
+    $('cAuto').checked=r.cams.auto;$('cZoom').checked=r.cams.zoom!==false;$('cSeg').checked=r.cams.seg!==false;$('cReplay').checked=r.cams.replays;$('cDc').checked=r.cams.dcCams!==false;$('cSpec').checked=!!r.cams.spectate;$('cFormat').value=r.cams.portrait?'portrait':'landscape';
     $('phones').innerHTML=r.phones.map(ph=>{
       let svg='';try{const q=qrcode(0,'M');q.addData(ph.push);q.make();svg=q.createSvgTag({cellSize:4,margin:2,scalable:true})}catch(_){}
       return`<div class="phone"><div class="qr">${svg}</div><div><b>Phone camera ${ph.n}</b><a href="${esc(ph.push)}" target="_blank" rel="noopener">${esc(ph.push)}</a></div></div>`}).join('');
     st(r.note||'');loaded=true;
   }
-  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,zoom:$('cZoom').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked,spectate:$('cSpec').checked}}):Promise.resolve();
-  ['cBoard','cPlayer','cAuto','cZoom','cReplay','cDc','cSpec'].forEach(id=>$(id).addEventListener('change',save));
+  const save=()=>loaded?ask({type:'setCams',cams:{board:$('cBoard').value,player:$('cPlayer').value,auto:$('cAuto').checked,zoom:$('cZoom').checked,seg:$('cSeg').checked,replays:$('cReplay').checked,dcCams:$('cDc').checked,spectate:$('cSpec').checked}}):Promise.resolve();
+  ['cBoard','cPlayer','cAuto','cZoom','cSeg','cReplay','cDc','cSpec'].forEach(id=>$(id).addEventListener('change',save));
   $('btnCamList').onclick=()=>load();
+  $('btnBoard').onclick=async()=>{
+    const msg=$('boardMsg');msg.textContent='Looking at the board camera…';$('btnBoard').disabled=true;
+    const r=await ask({type:'checkBoard'});$('btnBoard').disabled=false;
+    if(!r||!r.ok){msg.textContent=(r&&r.error)||'Not connected to OBS';return}
+    const cv=$('boardView'),im=new Image();
+    im.onload=()=>{cv.width=r.w;cv.height=r.h;const g=cv.getContext('2d');g.drawImage(im,0,0);cv.style.display='block';
+      const u=r.w/640;if(r.rings){g.lineWidth=2*u;r.rings.forEach((ring,i)=>{g.strokeStyle=i<2?'#19f0ff':i<4?'#ff3df2':'#b9f227';g.beginPath();ring.forEach((p,j)=>j?g.lineTo(p.x,p.y):g.moveTo(p.x,p.y));g.stroke()});
+        g.font=`bold ${15*u}px sans-serif`;g.textAlign='center';g.textBaseline='middle';
+        r.nums.forEach(p=>{g.fillStyle='rgba(0,0,0,.65)';g.beginPath();g.arc(p.x,p.y,12*u,0,7);g.fill();g.fillStyle=p.n===20?'#b9f227':'#fff';g.fillText(p.n,p.x,p.y)});
+        g.strokeStyle='#b9f227';g.lineWidth=3*u;g.beginPath();g.arc(r.d20.x,r.d20.y,14*u,0,7);g.stroke()}};
+    im.src=r.img;
+    msg.textContent=r.found?'Board found. The numbers should sit over the real ones; double 20 is circled.':'Couldn\'t find the board clearly ('+(r.why||'')+'). The camera needs to see the whole board with the red and green rings. Close-ups get the normal zoom instead.';
+  };
   $('btnFormat').onclick=async()=>{
     const portrait=$('cFormat').value==='portrait';
     $('btnFormat').disabled=true;if(!loaded)await load();await save();st(portrait?'Switching OBS to portrait 1080×1920…':'Switching OBS to landscape 1920×1080…');
