@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Oche Live darts scorer</title>
+<meta name="claude:search" content="A darts scorer and broadcast-style TV scoreboard overlay for streaming darts in OBS. Type each turn's score on a keypad; the overlay shows names, flags, legs or sets, remaining scores, checkout routes and animations for 180s, ton-plus scores, busts and game shots. Similar to a TV darts score graphic or a DartCounter-style scoring app.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700;800&family=Barlow+Semi+Condensed:wght@500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--green:#b9f227;--purple:#a43cff;--bg:#0d0e11;--panel:#16181d;--line:#2a2d35;--ink:#eceef2;--mute:#8d92a0;--accent:#b9f227;
+  --font:"Barlow","Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{font:15px/1.45 var(--font);background:var(--bg);color:var(--ink);-webkit-font-smoothing:antialiased;overflow-x:clip}
+body.view-overlay{background:transparent;overflow:hidden}
+button,input,select{font:inherit;color:inherit}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ============ CONTROL UI ============ -->
+<style>
+.app{min-height:100vh}
+.view-overlay .app{display:none}
+.top{display:flex;align-items:center;gap:14px;padding:12px 20px;border-bottom:1px solid var(--line);background:#0a0b0d;position:sticky;top:0;z-index:20}
+.logo{font-weight:800;font-size:19px;letter-spacing:.5px}
+.logo b{color:var(--accent);font-weight:800}
+.conn{margin-left:auto;font-size:13px;color:var(--mute);display:flex;align-items:center;gap:7px}
+.conn i{width:8px;height:8px;border-radius:50%;background:#666;display:inline-block}
+.conn.live i{background:var(--accent);box-shadow:0 0 8px var(--accent)}
+.lay{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);gap:20px;padding:20px;max-width:1560px;margin:0 auto;align-items:start}
+.view-control .lay{grid-template-columns:minmax(0,1fr);max-width:540px}
+.view-control .pv{display:none}
+@media(max-width:960px){.lay{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+.ctl{display:grid;gap:12px}
+.pcs{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pc{background:#1c1f25;border:1px solid var(--line);border-radius:12px;padding:12px 12px 10px;transition:border-color .2s}
+.pc.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.pc .n{display:flex;align-items:center;gap:7px;font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden}
+.pc .n svg{width:22px;height:14px;flex:none;border-radius:2px}
+.pc .n span{overflow:hidden;text-overflow:ellipsis}
+.pc .r{font-size:46px;font-weight:800;line-height:1.05;font-variant-numeric:tabular-nums}
+.pc .co{color:var(--accent);font-weight:600;font-size:14px;min-height:20px}
+.pc .m{display:flex;justify-content:space-between;font-size:12.5px;color:var(--mute);margin-top:4px}
+.entry{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#0f1013;border:1px solid var(--line);border-radius:12px;padding:10px 16px}
+.entry .l{color:var(--mute);font-size:14px}
+.entry .l b{color:var(--ink);display:block;font-size:17px}
+.entry .v{font-size:44px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--accent);min-width:3ch;text-align:right}
+.btn{background:#23262d;border:1px solid #31353e;border-radius:10px;cursor:pointer;min-height:44px;padding:0 12px;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+.btn:hover{background:#2a2e36}.btn:active{transform:scale(.97)}
+.btn:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.btn:disabled{opacity:.35;cursor:default;transform:none}
+.go{background:var(--accent);color:#111;font-weight:800;border-color:transparent}
+.go:hover{background:#cdfb52}
+.quick{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.quick .btn{font-weight:700;font-size:17px;min-height:46px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pad .btn{min-height:64px;font-size:27px;font-weight:700}
+.acts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.acts .btn{font-weight:700}
+.ckb{background:#24361a;border-color:#3d5a22;color:var(--accent)}
+.bust{background:#3a1d22;border-color:#5e2a33;color:#ff7a86}
+.tog{display:flex;gap:16px;flex-wrap:wrap;font-size:14px;color:var(--mute)}
+.tog label{display:flex;align-items:center;gap:8px;cursor:pointer;min-height:32px}
+.tog input{width:18px;height:18px;accent-color:var(--accent)}
+.win{display:none;text-align:center;padding:18px}
+.win.on{display:block}
+.win h2{margin:0 0 4px;font-size:28px}
+.win p{margin:0 0 14px;color:var(--mute)}
+.side{display:grid;gap:16px}
+.dcnote{display:none;gap:4px;border-color:#3d5a22;background:#18220f;font-size:14px;color:var(--mute)}
+.dcnote b{color:var(--accent);font-size:16px}
+.dcnote.on{display:grid}
+</style>
+
+<div class="app">
+  <header class="top">
+    <div class="logo">OCHE <b>LIVE</b></div>
+    <div class="conn" id="conn"><i></i><span>Local mode</span></div>
+  </header>
+  <div class="lay">
+    <section class="ctl">
+      <div class="pcs" id="pcs"></div>
+      <div class="card win" id="win"><h2 id="winName"></h2><p id="winSub"></p><button class="btn go" id="btnRematch" style="padding:0 22px">Rematch</button></div>
+      <div class="card dcnote" id="dcNote"><b>Scores are coming from DartCounter</b><span>Play on app.dartcounter.net in Chrome and the overlay follows along. To type scores here instead, set Score source to Manual in the settings.</span></div>
+      <div id="scoring" style="display:grid;gap:12px">
+        <div class="entry"><div class="l" id="entryL"></div><div class="v" id="entryV">0</div></div>
+        <div class="quick" id="quick"></div>
+        <div class="pad" id="pad"></div>
+        <div class="acts">
+          <button class="btn ckb" id="btnCo">Checkout</button>
+          <button class="btn bust" id="btnBust">Bust</button>
+          <button class="btn" id="btnUndo">↶ Undo</button>
+        </div>
+      </div>
+      <div class="card tog">
+        <label><input type="checkbox" id="tStats"> Show stats card</label>
+        <label><input type="checkbox" id="tHide"> Hide scoreboard</label>
+      </div>
+    </section>
+
+    <section class="side">
+<style>
+.pv{background:var(--panel);border:1px solid var(--line);border-radius:14px;overflow:hidden}
+.pv-in{position:relative;overflow:hidden;background:
+  radial-gradient(60% 70% at 50% 40%,#2a3040 0%,#12141b 60%,#08090c 100%)}
+.pv-in::before{content:"";position:absolute;left:50%;top:42%;width:34%;aspect-ratio:1;transform:translate(-50%,-50%);border-radius:50%;
+  background:radial-gradient(circle,#1b1d22 0 6%,#2c6b39 6% 7.5%,#1b1d22 7.5% 46%,#262a31 46% 50%,#1b1d22 50% 60%,#262a31 60% 64%,#121317 64% 100%);opacity:.55}
+.pv-cap{display:flex;justify-content:space-between;padding:8px 14px;font-size:12.5px;color:var(--mute);border-top:1px solid var(--line)}
+.links{font-size:14px;color:var(--mute)}
+.links h3,.set h3{margin:0 0 8px;color:var(--ink);font-size:15px}
+.links code{background:#0e0f12;border:1px solid var(--line);border-radius:6px;padding:2px 7px;color:var(--accent);word-break:break-all}
+.links p{margin:6px 0}
+.set{display:grid;gap:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
+.f{display:grid;gap:4px;font-size:12.5px;color:var(--mute)}
+.f input,.f select{background:#0f1013;border:1px solid var(--line);border-radius:8px;min-height:40px;padding:0 10px;font-size:16px;color:var(--ink)}
+.f input[type=color]{padding:3px;height:40px}
+.f input[type=range]{padding:0;accent-color:var(--accent)}
+.set .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.hint{font-size:12.5px;color:var(--mute)}
+.ostat{margin-top:10px;font-size:14px;color:var(--mute);min-height:20px}
+.ostat.live{color:var(--accent)}.ostat.bad{color:#ff7a86}
+.conn.bad i{background:#ff4d5e}
+</style>
+      <div class="pv"><div class="pv-in" id="pvIn"></div>
+        <div class="pv-cap"><span>Overlay preview · 1920 × 1080</span><span>Keys: 0–9 · Enter · Backspace · U undo</span></div></div>
+
+      <div class="card links" id="links"></div>
+
+      <div class="card set" id="obsCard" style="display:none">
+        <div>
+          <h3>Connect to OBS</h3>
+          <p class="hint" style="margin:0 0 10px">In OBS open <b>Tools → WebSocket Server Settings</b>, tick <b>Enable WebSocket server</b>, click <b>Show Connect Info</b> and copy the password here.</p>
+          <div class="grid">
+            <label class="f">Server port<input id="oPort" type="number" inputmode="numeric"></label>
+            <label class="f">Server password<input id="oPw" type="password" autocomplete="off"></label>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="btn go" id="btnObs" style="padding:0 18px">Save &amp; connect</button><button class="btn" id="btnSetup" style="padding:0 18px" disabled>Add scoreboard to OBS</button></div>
+          <div class="ostat" id="oStatus"></div>
+          <details style="margin-top:10px"><summary class="hint" style="cursor:pointer">Advanced</summary>
+            <label class="f" style="margin-top:8px">Scoreboard page address<input id="oUrl" placeholder="Uses the built-in default"></label></details>
+        </div>
+      </div>
+      <div class="card set">
+        <div>
+          <h3>Players</h3>
+          <div class="grid">
+            <label class="f">Player 1 name<input id="sN0" maxlength="24"></label>
+            <label class="f">Player 1 flag<select id="sF0"></select></label>
+            <label class="f">Player 2 name<input id="sN1" maxlength="24"></label>
+            <label class="f">Player 2 flag<select id="sF1"></select></label>
+          </div>
+        </div>
+        <div>
+          <h3>Match format</h3>
+          <div class="grid">
+            <label class="f">Start score<select id="sStart"><option>301</option><option selected>501</option><option>701</option></select></label>
+            <label class="f">Format<select id="sFmt"><option value="legs">Legs</option><option value="sets">Sets</option></select></label>
+            <label class="f">First to (legs)<input id="sFTL" type="number" min="1" max="30" inputmode="numeric"></label>
+            <label class="f">First to (sets)<input id="sFTS" type="number" min="1" max="15" inputmode="numeric"></label>
+            <label class="f">Legs to win a set<input id="sLPS" type="number" min="1" max="10" inputmode="numeric"></label>
+            <label class="f">Score source<select id="sSource"><option value="auto">DartCounter when connected</option><option value="manual">Manual (this keypad)</option></select></label>
+            <label class="f">Throws first<select id="sFirst"><option value="0">Player 1</option><option value="1">Player 2</option></select></label>
+          </div>
+          <div class="row" style="margin-top:10px"><button class="btn go" id="btnNew" style="padding:0 20px">Start new match</button><span class="hint">Names, flags and display settings apply live. Format changes need a new match.</span></div>
+        </div>
+        <div>
+          <h3>Scoreboard</h3>
+          <div class="grid">
+            <label class="f">Header text<input id="sTitle" placeholder="Auto: First to 6 Legs" maxlength="40"></label>
+            <label class="f">Footer text<input id="sFoot" maxlength="50"></label>
+            <label class="f">Brand badge text<input id="sBrand" maxlength="24"></label>
+            <label class="f">Logo image URL (optional)<input id="sLogo" placeholder="https://… .png"></label>
+            <label class="f">Position<select id="sPos"><option value="br">Bottom right</option><option value="bl">Bottom left</option><option value="bc">Bottom centre</option><option value="tr">Top right</option><option value="tl">Top left</option></select></label>
+            <label class="f">Size <input id="sScale" type="range" min="0.6" max="1.5" step="0.05"></label>
+            <label class="f">Score colour<input id="sGreen" type="color"></label>
+            <label class="f">Throw dot colour<input id="sDot" type="color"></label>
+          </div>
+          <div class="tog" style="margin-top:10px">
+            <label><input type="checkbox" id="sAnim"> Animations (180, ton+, bust, game shot)</label>
+            <label><input type="checkbox" id="sLast"> Show last score tab</label>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- dart-count modal + toast -->
+<style>
+.modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:50;padding:20px}
+.modal.on{display:flex}
+.modal .card{width:min(380px,100%);text-align:center;padding:22px}
+.modal h3{margin:0 0 4px;font-size:22px}
+.modal p{margin:0 0 16px;color:var(--mute)}
+.modal .opts{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.modal .opts .btn{min-height:64px;font-size:26px;font-weight:800}
+.toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);background:#2a1d21;border:1px solid #5e2a33;color:#ffb3ba;padding:10px 18px;border-radius:10px;opacity:0;transition:.25s;z-index:60;pointer-events:none;font-weight:600}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+</style>
+<div class="modal" id="modal"><div class="card"><h3 id="mT"></h3><p id="mP">How many darts did the checkout take?</p><div class="opts" id="mOpts"></div><button class="btn" id="mCancel" style="margin-top:12px;width:100%">Cancel</button></div></div>
+<div class="toast" id="toast"></div>
+
+<!-- ============ OVERLAY (TV scoreboard) ============ -->
+<style>
+.stage{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0;pointer-events:none;font-family:var(--font);--g:#b9f227;--dot:#a43cff}
+.view-overlay .stage{position:fixed}
+.ovhint{position:absolute;left:40px;top:40px;background:rgba(20,10,12,.85);color:#ffb3ba;font:600 26px/1.3 var(--font);padding:14px 20px;border-radius:10px;max-width:1100px}
+.ovhint:empty{display:none}
+.wrap{position:absolute;--s:1;transform:scale(var(--s))}
+.p-br .wrap{right:120px;bottom:80px;transform-origin:100% 100%}
+.p-bl .wrap{left:330px;bottom:80px;transform-origin:0 100%}
+.p-bc .wrap{left:0;right:0;margin:0 auto;width:max-content;bottom:80px;transform-origin:50% 100%}
+.p-tr .wrap{right:120px;top:250px;transform-origin:100% 0}
+.p-tl .wrap{left:330px;top:250px;transform-origin:0 0}
+.sb{position:relative;width:660px;filter:drop-shadow(0 10px 26px rgba(0,0,0,.5));transition:opacity .45s,transform .45s cubic-bezier(.2,.8,.2,1)}
+.sb.sets{width:730px}
+.sb.off{opacity:0;transform:translateY(40px)}
+.gr{display:grid;grid-template-columns:minmax(0,1fr) 80px 138px}
+.sb.sets .gr{grid-template-columns:minmax(0,1fr) 72px 80px 138px}
+.sb:not(.sets) .c-sets,.sb:not(.sets) .h-sets{display:none}
+.glass{position:relative;color:#fff;overflow:hidden;
+  background:linear-gradient(180deg,#4a4d55 0%,#2e3036 48%,#212328 100%);border:1px solid rgba(255,255,255,.24)}
+.glass::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:linear-gradient(104deg,transparent 52%,rgba(255,255,255,.13) 58%,rgba(255,255,255,.04) 63%,transparent 68%),
+  linear-gradient(180deg,rgba(255,255,255,.10),transparent 45%)}
+.hd{height:52px;border-radius:10px 10px 0 0;border-bottom:none;align-items:center;font-size:25px;font-weight:500}
+.hd::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(140px 56px at 0 0,rgba(196,70,255,.95),transparent 75%),
+  radial-gradient(260px 70px at 10% -20%,rgba(70,92,255,.75),transparent 72%),
+  radial-gradient(240px 70px at 100% -10%,rgba(80,100,255,.55),transparent 72%)}
+.hd>div{position:relative;z-index:1;display:flex;align-items:center;white-space:nowrap}
+.h-title{padding-left:22px;overflow:hidden}
+.h-col{justify-content:center;font-size:22px;color:#e9eaee}
+.sb.flash .hd::before{animation:glow 1.4s ease-out}
+@keyframes glow{0%,100%{filter:none}30%{filter:brightness(2.2) saturate(1.4)}}
+.row{position:relative;height:62px}
+.nm{display:flex;align-items:center;gap:12px;padding:0 18px 0 22px;font-size:35px;font-weight:600;color:#16171c;
+  background:linear-gradient(180deg,#ffffff 0%,#eef0f8 55%,#dfe2ef 100%);border-left:1px solid rgba(255,255,255,.5)}
+.row+.row .nm{box-shadow:inset 0 1px 0 #8f919b}
+.nm .t{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{flex:none;width:13px;height:13px;border-radius:50%;background:var(--dot);box-shadow:0 0 10px var(--dot);opacity:0;transform:scale(.2);transition:.3s}
+.row.on .dot{opacity:1;transform:none}
+.flag{flex:none;margin-left:auto;width:46px;height:30px;display:flex}
+.flag svg{width:100%;height:100%;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.num{display:flex;align-items:center;justify-content:center;font-size:35px;font-weight:500;color:#fff;font-variant-numeric:tabular-nums;
+  background:linear-gradient(180deg,#363940,#25272c);border-left:2px solid #17181c}
+.row+.row .num{box-shadow:inset 0 1px 0 #50535c}
+.sc{color:var(--g);font-weight:700;font-size:38px;border-right:1px solid rgba(255,255,255,.24)}
+.co{position:absolute;right:100%;top:3px;bottom:3px;z-index:-1;display:flex;align-items:center;gap:24px;padding:0 26px;
+  color:var(--g);font-size:31px;font-weight:600;white-space:nowrap;border-radius:10px 0 0 10px;border-right:none;
+  opacity:0;transform:translateX(60px);transition:opacity .3s,transform .4s cubic-bezier(.2,.8,.2,1)}
+.co.on{opacity:1;transform:none}
+.last{position:absolute;left:100%;top:9px;bottom:9px;z-index:-1;display:flex;align-items:center;padding:0 16px 0 14px;font-size:29px;font-weight:700;color:#17181d;
+  background:linear-gradient(180deg,#fff,#dcdfea);border-radius:0 8px 8px 0;opacity:0;transform:translateX(-100%);transition:.35s cubic-bezier(.2,.8,.2,1)}
+.last.on{opacity:1;transform:none}
+.last.bust{color:#c8102e}
+.ft{height:50px;border-radius:0 0 10px 10px;border-top:none;display:flex;align-items:center;justify-content:space-between;padding:0 14px 0 22px;font-size:24px;font-weight:500}
+.ft>*{position:relative;z-index:1}
+.ft .tx{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.brand{flex:none;display:flex;align-items:center;margin-left:16px}
+.brand span{border:1.5px solid rgba(255,255,255,.75);border-radius:6px;padding:1px 12px;font-weight:800;font-size:22px;letter-spacing:.5px;background:rgba(0,0,0,.25)}
+.brand img{height:36px;width:auto;display:block}
+/* banner */
+.bn{position:absolute;left:0;right:0;bottom:calc(100% + 12px);height:108px;border-radius:10px;z-index:3;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;opacity:0;clip-path:inset(0 50% 0 50% round 10px)}
+.bn::before{content:"";position:absolute;inset:0;background:radial-gradient(260px 90px at 0 0,rgba(196,70,255,.7),transparent 75%),radial-gradient(300px 100px at 100% 100%,rgba(70,92,255,.6),transparent 75%)}
+.bn>*{position:relative;z-index:1}
+.bn.play{animation:bnIn var(--d,3400ms) cubic-bezier(.2,.8,.2,1) forwards}
+@keyframes bnIn{0%{opacity:1;clip-path:inset(0 50% 0 50% round 10px)}11%{clip-path:inset(0 0 0 0 round 10px)}86%{opacity:1;clip-path:inset(0 0 0 0 round 10px)}100%{opacity:0;clip-path:inset(0 0 0 0 round 10px)}}
+.bn .b{font-size:62px;font-weight:800;line-height:1;letter-spacing:1px}
+.bn .s{font-family:"Barlow Semi Condensed",var(--font);font-size:22px;font-weight:600;color:#d6d9e2;margin-top:6px;letter-spacing:.5px}
+.bn.k180{height:150px}
+.bn.k180 .b{font-size:112px;background:linear-gradient(90deg,#fff 20%,var(--g) 50%,#fff 80%);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:shim 1.3s linear infinite}
+@keyframes shim{from{background-position:100% 0}to{background-position:-150% 0}}
+.bn.kton .b{color:var(--g)}
+.bn.kbust .b{color:#ff5468}
+.bn.kleg .b,.bn.kset .b,.bn.kmatch .b{color:var(--g)}
+.bn.kmatch{height:140px}
+.bn.kmatch .b{font-size:80px}
+/* stats card */
+.st{position:absolute;left:0;right:0;bottom:calc(100% + 12px);border-radius:10px;z-index:2;opacity:0;transform:translateY(24px);transition:.45s cubic-bezier(.2,.8,.2,1)}
+.st.on{opacity:1;transform:none}
+.st .r{position:relative;z-index:1;display:grid;grid-template-columns:1fr 1.5fr 1fr;align-items:center;height:44px;font-size:24px;text-align:center}
+.st .r+.r{box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+.st .r b{color:var(--g);font-weight:700;font-variant-numeric:tabular-nums;font-size:27px}
+.st .r span{color:#d6d9e2;font-family:"Barlow Semi Condensed",var(--font);font-weight:500}
+.st .hr{height:50px;font-weight:700;font-size:25px;color:#fff;background:rgba(255,255,255,.06)}
+.st .hr b{color:#fff;font-size:25px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 10px}
+</style>
+<div class="stage p-br" id="stage"></div>
+
+<script src="obs.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

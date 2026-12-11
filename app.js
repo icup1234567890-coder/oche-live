@@ -1,0 +1,414 @@
+{
+/* ---------- constants ---------- */
+const LS='ocheLive.state.v1';
+const CLIENT=Math.random().toString(36).slice(2,10);
+const IMPOSSIBLE=new Set([163,166,169,172,173,175,176,178,179]);
+const QUICK=[0,26,41,45,60,81,85,100,140,180];
+const tri=(a,b,c,vert)=>vert
+  ?`<rect width="20" height="40" fill="${a}"/><rect x="20" width="20" height="40" fill="${b}"/><rect x="40" width="20" height="40" fill="${c}"/>`
+  :`<rect width="60" height="14" fill="${a}"/><rect y="13.33" width="60" height="14" fill="${b}"/><rect y="26.66" width="60" height="13.34" fill="${c}"/>`;
+const FLAGS={
+  '':{n:'No flag',s:''},
+  ENG:{n:'England',s:'<rect width="60" height="40" fill="#fff"/><rect x="25" width="10" height="40" fill="#ce1124"/><rect y="15" width="60" height="10" fill="#ce1124"/>'},
+  SCO:{n:'Scotland',s:'<rect width="60" height="40" fill="#005eb8"/><path d="M0 0L60 40M60 0L0 40" stroke="#fff" stroke-width="7"/>'},
+  WAL:{n:'Wales (simple)',s:'<rect width="60" height="20" fill="#fff"/><rect y="20" width="60" height="20" fill="#00b140"/>'},
+  NIR:{n:'Northern Ireland (St Patrick)',s:'<rect width="60" height="40" fill="#fff"/><path d="M0 0L60 40M60 0L0 40" stroke="#c8102e" stroke-width="6"/>'},
+  IRL:{n:'Ireland',s:tri('#169b62','#fff','#ff883e',1)},
+  NED:{n:'Netherlands',s:tri('#ae1c28','#fff','#21468b')},
+  BEL:{n:'Belgium',s:tri('#000','#fdda24','#ef3340',1)},
+  GER:{n:'Germany',s:tri('#000','#dd0000','#ffce00')},
+  AUT:{n:'Austria',s:tri('#ed2939','#fff','#ed2939')},
+  POL:{n:'Poland',s:'<rect width="60" height="20" fill="#fff"/><rect y="20" width="60" height="20" fill="#dc143c"/>'},
+  SWE:{n:'Sweden',s:'<rect width="60" height="40" fill="#006aa7"/><rect x="17" width="8" height="40" fill="#fecc00"/><rect y="16" width="60" height="8" fill="#fecc00"/>'},
+  DEN:{n:'Denmark',s:'<rect width="60" height="40" fill="#c8102e"/><rect x="17" width="7" height="40" fill="#fff"/><rect y="16.5" width="60" height="7" fill="#fff"/>'},
+  FRA:{n:'France',s:tri('#0055a4','#fff','#ef4135',1)},
+  ITA:{n:'Italy',s:tri('#009246','#fff','#ce2b37',1)},
+  LTU:{n:'Lithuania',s:tri('#fdb913','#006a44','#c1272d')},
+  HUN:{n:'Hungary',s:tri('#ce2939','#fff','#477050')},
+  JPN:{n:'Japan',s:'<rect width="60" height="40" fill="#fff"/><circle cx="30" cy="20" r="12" fill="#bc002d"/>'}
+};
+const flagSVG=c=>FLAGS[c]&&FLAGS[c].s?`<svg viewBox="0 0 60 40" preserveAspectRatio="none">${FLAGS[c].s}</svg>`:'';
+
+/* ---------- checkout routes 2–170 ---------- */
+const ROUTES=(()=>{
+  const RANK={20:0,16:1,18:2,12:3,10:4,8:5,14:6,6:7,4:8,2:9,1:15};
+  const dbl=[];for(let v=1;v<=20;v++)dbl.push({l:'D'+v,v:2*v,r:RANK[v]??12});dbl.push({l:'BULL',v:50,r:10});
+  const setup=[];
+  for(let v=20;v>=1;v--)setup.push({l:'T'+v,v:3*v,c:20-v});
+  for(let v=20;v>=1;v--)setup.push({l:String(v),v,c:10+(20-v)*.4});
+  setup.push({l:'25',v:25,c:14},{l:'BULL',v:50,c:16});
+  for(let v=20;v>=1;v--)setup.push({l:'D'+v,v:2*v,c:15+(RANK[v]??12)});
+  const cost={};setup.forEach(s=>{if(cost[s.l]==null)cost[s.l]=s.c});
+  const b1=[],b2=[],b3=[];
+  for(const d of dbl){const c=1000+d.r*3;if(!b1[d.v]||c<b1[d.v].c)b1[d.v]={c,d:[d.l]}}
+  const ext=(prev,next)=>{for(let n=2;n<=170;n++)for(const s of setup){const r=n-s.v;if(r>=2&&prev[r]){const c=1000+s.c+prev[r].c;if(!next[n]||c<next[n].c)next[n]={c,d:[s.l,...prev[r].d]}}}};
+  ext(b1,b2);ext(b2,b3);
+  const out={};
+  for(let n=2;n<=170;n++){
+    const best=[b1[n],b2[n],b3[n]].filter(Boolean).sort((a,b)=>a.c-b.c)[0];
+    if(best){const d=best.d.slice(),fin=d.pop();d.sort((a,b)=>cost[a]-cost[b]);out[n]={darts:best.d.length,route:[...d,fin]}}
+  }
+  return out;
+})();
+
+/* ---------- view + elements ---------- */
+const qs=new URLSearchParams(location.search);
+const VIEW=qs.get('view')||(/\/overlay\/?$/.test(location.pathname)?'overlay':/\/control\/?$/.test(location.pathname)?'control':'both');
+document.body.classList.add('view-'+VIEW);
+const $=id=>document.getElementById(id);
+const stage=$('stage');
+if(VIEW==='both')$('pvIn').appendChild(stage);
+if(VIEW==='control')stage.remove();
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+/* ---------- state ---------- */
+function defaults(){return{players:[{name:'Player 1',flag:'ENG'},{name:'Player 2',flag:'NED'}],start:501,format:'legs',ftl:6,fts:3,lps:3,first:0,
+  title:'',footer:'Live from the oche',brand:'OCHE LIVE',logo:'',pos:'br',scale:1,green:'#b9f227',dot:'#a43cff',anim:true,lastTab:true,source:'auto'}}
+function newMatch(set,seq=0){
+  return{settings:set,seq,thrower:set.first,legStarter:set.first,setStarter:set.first,winner:null,event:null,last:null,ui:{stats:false,hidden:false},
+    players:set.players.map(()=>({rem:set.start,legs:0,sets:0,darts:0,scored:0,legDarts:0,t180:0,t140:0,t100:0,hiCo:0}))}
+}
+let state=newMatch(defaults());
+let history=[];
+let entry='';
+let pending=null;
+
+/* ---------- sync: extension | OBS WebSocket | server | local ---------- */
+const HASH=new URLSearchParams(location.hash.slice(1));
+const IS_EXT=location.protocol==='chrome-extension:';
+const Sync={mode:'local',server:false,bc:null,obs:null,obsStatus:'',
+  async init(){
+    if(IS_EXT){this.mode='ext';
+      try{const port=chrome.runtime.connect({name:'app'});setInterval(()=>{try{port.postMessage({ping:1})}catch(_){}},20000)}catch(_){}
+      try{const r=await chrome.runtime.sendMessage({type:'getState'});this.obsStatus=r&&r.obs||'';this.cfg=r&&r.cfg||{};return r&&r.state}catch(e){return null}
+    }
+    if(VIEW==='overlay'&&(HASH.has('pw')||HASH.has('obs'))){this.mode='obs';
+      try{const raw=localStorage.getItem(LS);if(raw)return JSON.parse(raw)}catch(e){}
+      return null;
+    }
+    if(location.protocol.startsWith('http')){
+      try{const r=await fetch('/api/state',{cache:'no-store'});
+        if(r.ok&&r.headers.get('X-Darts-Server')){this.mode='server';this.server=true;const j=await r.json();return j.state}}catch(e){}
+    }
+    try{this.bc=new BroadcastChannel('oche-live')}catch(e){}
+    try{const raw=localStorage.getItem(LS);if(raw)return JSON.parse(raw)}catch(e){}
+    return null;
+  },
+  publish(s){s.from=CLIENT;
+    if(this.mode==='ext'){try{chrome.runtime.sendMessage({type:'setState',state:s}).catch(()=>{})}catch(_){}return}
+    const body=JSON.stringify(s);
+    if(this.mode==='server'){fetch('/api/state',{method:'POST',headers:{'Content-Type':'application/json'},body}).catch(()=>toast('Lost connection to server'));return}
+    try{localStorage.setItem(LS,body)}catch(e){}
+    try{this.bc&&this.bc.postMessage(body)}catch(e){}
+  },
+  subscribe(cb,onStatus){
+    if(this.mode==='ext'){chrome.runtime.onMessage.addListener(m=>{if(!m)return;if(m.type==='stateUpdate'&&m.state)cb(m.state);if(m.type==='obsStatus'){this.obsStatus=m.status;onStatus&&onStatus(m.status,m.detail)}});return}
+    if(this.mode==='obs'){
+      const c=new OBSClient({host:HASH.get('host')||'127.0.0.1',port:+(HASH.get('port')||4455),password:HASH.get('pw')||'',
+        onEvent:d=>{if(d&&d.app==='oche-live'&&d.kind==='state'&&d.state){try{localStorage.setItem(LS,JSON.stringify(d.state))}catch(_){}cb(d.state)}},
+        onStatus:st=>{this.obsStatus=st;onStatus&&onStatus(st);if(st==='connected')c.broadcast({app:'oche-live',kind:'hello'}).catch(()=>{})}});
+      this.obs=c;c.connect();return}
+    if(this.mode==='server'){const es=new EventSource('/api/events');es.onmessage=e=>{try{cb(JSON.parse(e.data))}catch(_){}};return}
+    if(this.bc)this.bc.onmessage=e=>{try{cb(JSON.parse(e.data))}catch(_){}};
+    addEventListener('storage',e=>{if(e.key===LS&&e.newValue){try{cb(JSON.parse(e.newValue))}catch(_){}}});
+  }
+};
+
+/* ---------- game logic ---------- */
+const P=()=>state.players[state.thrower];
+const name=i=>state.settings.players[i].name||('Player '+(i+1));
+const avg=p=>p.avgText||(p.darts?(p.scored/p.darts*3).toFixed(2):'0.00');
+const nid=()=>++state.seq;
+
+function act(fn){
+  history.push(JSON.stringify(state));if(history.length>400)history.shift();
+  fn();state.src='manual';entry='';save();render();
+}
+function save(){Sync.publish(state)}
+function nextThrower(){state.thrower=1-state.thrower}
+function tally(p,score){if(score===180)p.t180++;else if(score>=140)p.t140++;else if(score>=100)p.t100++}
+
+function submit(score,opt={}){
+  if(state.winner!=null)return toast('Match finished – start a rematch');
+  score=Number(score);
+  if(!Number.isInteger(score)||score<0||score>180)return toast('Enter a score from 0 to 180');
+  if(IMPOSSIBLE.has(score))return toast(score+' isn’t possible with three darts');
+  const i=state.thrower,p=P(),left=p.rem-score;
+  if(left===0&&ROUTES[p.rem]){
+    const min=ROUTES[p.rem].darts;
+    if(!opt.darts&&min<3){askDarts(score,min);return}
+    return act(()=>checkout(i,score,opt.darts||3));
+  }
+  if(left<2)return bust();
+  act(()=>{
+    p.rem=left;p.scored+=score;p.darts+=3;p.legDarts+=3;tally(p,score);
+    state.last={id:nid(),player:i,value:score};
+    if(score>=100)state.event={id:nid(),type:score===180?'180':'ton',player:i,value:score};
+    nextThrower();
+  });
+}
+function bust(){
+  if(state.winner!=null)return;
+  act(()=>{const i=state.thrower,p=P();p.darts+=3;p.legDarts+=3;
+    state.last={id:nid(),player:i,value:'BUST',bust:true};
+    state.event={id:nid(),type:'bust',player:i};nextThrower();});
+}
+function checkout(i,score,darts){
+  const s=state.settings,p=state.players[i];
+  p.scored+=score;p.darts+=darts;p.legDarts+=darts;tally(p,score);p.hiCo=Math.max(p.hiCo,score);p.rem=0;p.legs++;
+  let type='leg';
+  if(s.format==='sets'){
+    if(p.legs>=s.lps){p.sets++;type='set';state.players.forEach(x=>x.legs=0);if(p.sets>=s.fts){type='match';state.winner=i}}
+  }else if(p.legs>=s.ftl){type='match';state.winner=i}
+  state.event={id:nid(),type,player:i,value:score,darts:p.legDarts};
+  state.last=null;
+  if(state.winner==null){
+    state.players.forEach(x=>{x.rem=s.start;x.legDarts=0});
+    if(type==='set'){state.setStarter=1-state.setStarter;state.legStarter=state.setStarter}
+    else state.legStarter=1-state.legStarter;
+    state.thrower=state.legStarter;
+  }
+}
+function undo(){
+  if(!history.length)return toast('Nothing to undo');
+  const seq=state.seq;state=JSON.parse(history.pop());state.seq=Math.max(state.seq,seq);entry='';save();render();
+}
+
+/* ---------- control UI ---------- */
+function buildControls(){
+  $('quick').innerHTML=QUICK.map(v=>`<button class="btn" data-q="${v}">${v===0?'No score':v}</button>`).join('');
+  $('pad').innerHTML=[1,2,3,4,5,6,7,8,9,'⌫',0,'OK'].map(k=>`<button class="btn${k==='OK'?' go':''}" data-k="${k}">${k}</button>`).join('');
+  const opts=Object.entries(FLAGS).map(([k,f])=>`<option value="${k}">${esc(f.n)}</option>`).join('');
+  $('sF0').innerHTML=opts;$('sF1').innerHTML=opts;
+  $('quick').onclick=e=>{const b=e.target.closest('[data-q]');if(b)submit(+b.dataset.q)};
+  $('pad').onclick=e=>{const b=e.target.closest('[data-k]');if(b)key(b.dataset.k)};
+  $('btnCo').onclick=()=>submit(P().rem);
+  $('btnBust').onclick=bust;
+  $('btnUndo').onclick=undo;
+  $('btnRematch').onclick=()=>{act(()=>{state=newMatch(state.settings,state.seq)});history=[]};
+  $('tStats').onchange=e=>{state.ui.stats=e.target.checked;save();render()};
+  $('tHide').onchange=e=>{state.ui.hidden=e.target.checked;save();render()};
+  $('mCancel').onclick=()=>{$('modal').classList.remove('on');pending=null};
+  $('mOpts').onclick=e=>{const b=e.target.closest('[data-d]');if(!b||!pending)return;$('modal').classList.remove('on');const sc=pending;pending=null;submit(sc,{darts:+b.dataset.d})};
+  document.addEventListener('keydown',e=>{
+    if(e.target.closest('input,select,textarea')||e.ctrlKey&&e.key!=='z'||e.metaKey||e.altKey)return;
+    if($('modal').classList.contains('on')){if(/^[123]$/.test(e.key)){const b=$('mOpts').querySelector(`[data-d="${e.key}"]`);if(b)b.click()}if(e.key==='Escape')$('mCancel').click();return}
+    if(/^\d$/.test(e.key))key(e.key);
+    else if(e.key==='Backspace'){key('⌫');e.preventDefault()}
+    else if(e.key==='Enter'){key('OK');e.preventDefault()}
+    else if(e.key.toLowerCase()==='u'||(e.ctrlKey&&e.key==='z'))undo();
+    else if(e.key.toLowerCase()==='b')bust();
+  });
+  bindSettings();
+}
+function key(k){
+  if(state.winner!=null)return;
+  if(k==='⌫')entry=entry.slice(0,-1);
+  else if(k==='OK'){if(entry==='')return toast('Type a score first');submit(+entry);return}
+  else if(entry.length<3)entry=(entry+k).replace(/^0+(?=\d)/,'');
+  renderControl();
+}
+function askDarts(score,min){
+  pending=score;$('mT').textContent=`Checkout ${score}!`;
+  $('mOpts').innerHTML=[1,2,3].map(d=>`<button class="btn${d===min?' go':''}" data-d="${d}" ${d<min?'disabled':''}>${d}</button>`).join('');
+  $('modal').classList.add('on');
+}
+let toastT;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),2200)}
+
+function renderControl(){
+  const s=state.settings,w=state.winner;
+  $('pcs').innerHTML=state.players.map((p,i)=>{
+    const on=w==null&&state.thrower===i,r=ROUTES[p.rem];
+    const fmt=s.format==='sets'?`Sets ${p.sets} · Legs ${p.legs}`:`Legs ${p.legs}`;
+    return`<div class="pc${on?' on':''}"><div class="n">${flagSVG(s.players[i].flag)}<span>${esc(name(i))}</span></div>
+      <div class="r">${p.rem}</div><div class="co">${on&&r?r.route.join(' '):''}</div>
+      <div class="m"><span>${fmt}</span><span>Avg ${avg(p)}</span></div></div>`}).join('');
+  const dc=state.src==='dc'&&s.source!=='manual';$('dcNote').classList.toggle('on',dc);
+  $('win').classList.toggle('on',w!=null&&!dc);$('scoring').style.display=(w!=null||dc)?'none':'grid';
+  if(w!=null){$('winName').textContent=`🏆 ${name(w)} wins`;const a=state.players[w],b=state.players[1-w];
+    $('winSub').textContent=s.format==='sets'?`${a.sets}–${b.sets} in sets`:`${a.legs}–${b.legs} in legs`}
+  const p=P();
+  $('entryL').innerHTML=`<b>${esc(name(state.thrower))} to throw</b>${p.rem} remaining`;
+  $('entryV').textContent=entry||'0';
+  $('btnCo').disabled=!ROUTES[p.rem];
+  $('btnUndo').disabled=!history.length;
+  $('tStats').checked=state.ui.stats;$('tHide').checked=state.ui.hidden;
+}
+
+/* ---------- settings ---------- */
+const LIVE={sSource:'source',sTitle:'title',sFoot:'footer',sBrand:'brand',sLogo:'logo',sPos:'pos',sScale:'scale',sGreen:'green',sDot:'dot'};
+function fillSettings(){
+  const s=state.settings,ae=document.activeElement;const setv=(id,v)=>{if($(id)!==ae)$(id).value=v};
+  [0,1].forEach(i=>{setv('sN'+i,s.players[i].name);setv('sF'+i,s.players[i].flag)});
+  $('sStart').value=s.start;$('sFmt').value=s.format;$('sFTL').value=s.ftl;$('sFTS').value=s.fts;$('sLPS').value=s.lps;$('sFirst').value=s.first;
+  for(const[id,k]of Object.entries(LIVE))setv(id,s[k]??'');
+  $('sAnim').checked=s.anim;$('sLast').checked=s.lastTab;
+}
+function bindSettings(){
+  const live=()=>{const s=state.settings;
+    [0,1].forEach(i=>{s.players[i].name=$('sN'+i).value.trim();s.players[i].flag=$('sF'+i).value});
+    for(const[id,k]of Object.entries(LIVE))s[k]=k==='scale'?+$(id).value:$(id).value.trim();
+    s.anim=$('sAnim').checked;s.lastTab=$('sLast').checked;if(s.source==='manual')state.src='manual';save();render()};
+  ['sN0','sN1','sF0','sF1','sAnim','sLast',...Object.keys(LIVE)].forEach(id=>$(id).addEventListener('input',live));
+  let armed=0;
+  $('btnNew').onclick=()=>{
+    const busy=state.winner==null&&state.players.some(p=>p.darts>0);
+    if(busy&&Date.now()-armed>3000){armed=Date.now();$('btnNew').textContent='Tap again to confirm';setTimeout(()=>$('btnNew').textContent='Start new match',3000);return}
+    $('btnNew').textContent='Start new match';
+    const s={...state.settings,players:state.settings.players.map(p=>({...p}))};
+    const n=(id,lo,hi,d)=>{const v=parseInt($(id).value,10);return isNaN(v)?d:Math.min(hi,Math.max(lo,v))};
+    s.start=+$('sStart').value;s.format=$('sFmt').value;s.ftl=n('sFTL',1,30,6);s.fts=n('sFTS',1,15,3);s.lps=n('sLPS',1,10,3);s.first=+$('sFirst').value;
+    history=[];state=newMatch(s,state.seq);entry='';fillSettings();save();render();toast('New match started');
+  };
+}
+function renderLinks(){
+  const L=$('links');
+  if(Sync.mode==='ext'){L.style.display='none';return}
+  if(Sync.server){
+    const o=location.origin;
+    L.innerHTML=`<h3>Connected to your scoreboard server</h3>
+      <p>OBS Browser Source (1920 × 1080): <code>${esc(o)}/overlay</code></p>
+      <p>Phone or tablet scorer: <code>${esc(o)}/control</code> – from another device use the network address the server printed when it started.</p>
+      <p>DartCounter: install the Oche Live extension in Chrome and play on <code>app.dartcounter.net</code>. Scores feed straight in.</p>`;
+  }else{
+    L.innerHTML=`<h3>Using it on stream</h3>
+      <p>This page is a working preview. On stream, the Oche Live Chrome extension runs the scoreboard: it connects to OBS's built-in WebSocket server, adds the scoreboard to your scene in one click and follows your DartCounter match automatically.</p>`;
+  }
+}
+
+/* ---------- overlay ---------- */
+let seenEv=-1,seenLast=-1,firstPaint=true,lastT;
+function buildOverlay(){
+  stage.innerHTML=`<div class="wrap"><div class="sb" id="sb">
+    <div class="st glass" id="st"></div>
+    <div class="bn glass" id="bn"><div class="b"></div><div class="s"></div></div>
+    <div class="hd glass gr"><div class="h-title" id="hT"></div><div class="h-col h-sets">Sets</div><div class="h-col">Legs</div><div></div></div>
+    ${[0,1].map(i=>`<div class="row gr" id="r${i}"><div class="co glass"></div><div class="nm"><span class="t"></span><span class="dot"></span><span class="flag"></span></div><div class="num c-sets"></div><div class="num c-legs"></div><div class="num sc"></div><div class="last"></div></div>`).join('')}
+    <div class="ft glass"><div class="tx" id="fT"></div><div class="brand" id="fB"></div></div>
+  </div></div>`;
+}
+function tween(el,val){
+  const from=+el.dataset.v;el.dataset.v=val;cancelAnimationFrame(el._r);
+  if(isNaN(from)||val>=from||!state.settings.anim){el.textContent=val;return}
+  const t0=performance.now(),d=700;
+  const step=t=>{const k=Math.min(1,(t-t0)/d),e=1-(1-k)**3;el.textContent=Math.round(from+(val-from)*e);if(k<1)el._r=requestAnimationFrame(step)};
+  el._r=requestAnimationFrame(step);
+}
+function setText(el,v){v=String(v);if(el.textContent!==v)el.textContent=v}
+function renderOverlay(s){
+  if(!stage.isConnected)return;
+  const set=s.settings,sb=stage.querySelector('#sb');
+  stage.className='stage p-'+(set.pos||'br');
+  stage.style.setProperty('--g',set.green||'#b9f227');stage.style.setProperty('--dot',set.dot||'#a43cff');
+  stage.querySelector('.wrap').style.setProperty('--s',set.scale||1);
+  sb.classList.toggle('sets',set.format==='sets');
+  sb.classList.toggle('off',!!s.ui.hidden);
+  setText(stage.querySelector('#hT'),set.title||set.dcTitle||(set.format==='sets'?`First to ${set.fts} Sets`:`First to ${set.ftl} Legs`));
+  setText(stage.querySelector('#fT'),set.footer||'');
+  const fb=stage.querySelector('#fB'),bk=set.logo+'|'+set.brand;
+  if(fb.dataset.k!==bk){fb.dataset.k=bk;fb.innerHTML='';
+    if(set.logo){const im=new Image();im.src=set.logo;im.alt='';im.onerror=()=>{fb.innerHTML='';if(set.brand){const sp=document.createElement('span');sp.textContent=set.brand;fb.appendChild(sp)}};fb.appendChild(im)}
+    else if(set.brand){const sp=document.createElement('span');sp.textContent=set.brand;fb.appendChild(sp)}}
+  s.players.forEach((p,i)=>{
+    const row=stage.querySelector('#r'+i),on=s.winner==null&&s.thrower===i;
+    row.classList.toggle('on',on);
+    setText(row.querySelector('.t'),set.players[i].name||('Player '+(i+1)));
+    const fl=row.querySelector('.flag');if(fl.dataset.f!==set.players[i].flag){fl.dataset.f=set.players[i].flag;fl.innerHTML=flagSVG(set.players[i].flag)}
+    setText(row.querySelector('.c-sets'),p.sets);setText(row.querySelector('.c-legs'),p.legs);
+    const sc=row.querySelector('.sc');if(+sc.dataset.v!==p.rem)tween(sc,p.rem);
+    const co=row.querySelector('.co'),r=on&&ROUTES[p.rem];
+    if(r)co.innerHTML=r.route.map(x=>`<span>${x}</span>`).join('');
+    co.classList.toggle('on',!!r);
+  });
+  // stats card
+  const st=stage.querySelector('#st');st.classList.toggle('on',!!s.ui.stats);
+  if(s.ui.stats){const [a,b]=s.players;
+    const rows=[['3-Dart Average',avg(a),avg(b)],['180s',a.t180,b.t180],['140+',a.t140,b.t140],['100+',a.t100,b.t100],['Highest Checkout',a.hiCo||'–',b.hiCo||'–']];
+    st.innerHTML=`<div class="r hr"><b>${esc(set.players[0].name)}</b><span>Match Stats</span><b>${esc(set.players[1].name)}</b></div>`+
+      rows.map(r=>`<div class="r"><b>${r[1]}</b><span>${r[0]}</span><b>${r[2]}</b></div>`).join('')}
+  // events
+  if(firstPaint){firstPaint=false;seenEv=s.event?s.event.id:-1;seenLast=s.last?s.last.id:-1;return}
+  if(s.last&&s.last.id>seenLast){seenLast=s.last.id;if(set.lastTab)showLast(s.last)}
+  if(s.event&&s.event.id>seenEv){seenEv=s.event.id;if(set.anim)playEvent(s,s.event)}
+}
+function showLast(l){
+  stage.querySelectorAll('.last').forEach(e=>e.classList.remove('on'));
+  const el=stage.querySelector('#r'+l.player+' .last');el.textContent=l.value;el.classList.toggle('bust',!!l.bust);
+  void el.offsetWidth;el.classList.add('on');clearTimeout(lastT);lastT=setTimeout(()=>el.classList.remove('on'),3500);
+}
+function playEvent(s,ev){
+  const nm=s.settings.players[ev.player].name||('Player '+(ev.player+1));
+  const M={
+    '180':['k180','180','One hundred and eighty! · '+nm,3800],
+    ton:['kton',ev.value,(ev.value>=140?'Ton-forty plus · ':'Ton plus · ')+nm,2600],
+    bust:['kbust','BUST',nm,2200],
+    leg:['kleg','GAME SHOT',`and the leg · ${nm} · ${ev.value} checkout${ev.darts?` · ${ev.darts} darts`:''}`,4200],
+    set:['kset','GAME SHOT',`and the set · ${nm} · ${ev.value} checkout`,4800],
+    match:['kmatch','GAME SHOT',`and the match · ${nm}`,7000]
+  }[ev.type];if(!M)return;
+  const bn=stage.querySelector('#bn');bn.className='bn glass '+M[0];
+  bn.querySelector('.b').textContent=M[1];bn.querySelector('.s').textContent=M[2];
+  bn.style.setProperty('--d',M[3]+'ms');void bn.offsetWidth;bn.classList.add('play');
+  if(ev.type==='180'||ev.type==='match'){const sb=stage.querySelector('#sb');sb.classList.remove('flash');void sb.offsetWidth;sb.classList.add('flash')}
+}
+
+/* ---------- preview scaling ---------- */
+function fitPreview(){const box=$('pvIn');const k=box.clientWidth/1920;stage.style.transform=`scale(${k})`;box.style.height=(1080*k)+'px'}
+function fitOverlay(){const k=Math.min(innerWidth/1920,innerHeight/1080);stage.style.transform=k===1?'':`scale(${k})`}
+
+function render(){if(VIEW!=='overlay')renderControl();if(VIEW!=='control')renderOverlay(state)}
+
+/* ---------- OBS settings (extension) ---------- */
+const OBS_TEXT={connected:['live','Connected to OBS'],connecting:['','Connecting to OBS…'],offline:['','OBS not found – is OBS open with the WebSocket server on?'],
+  'wrong-password':['bad','OBS rejected the password'],'needs-password':['bad','OBS needs the WebSocket password'],disabled:['','OBS link off'],'':['','']};
+function showObs(st,detail){
+  const t=OBS_TEXT[st]||['',st];
+  $('conn').className='conn '+(t[0]==='live'?'live':'');$('conn').querySelector('span').textContent=t[1]||'Not connected to OBS';
+  if($('oStatus')){$('oStatus').textContent=detail||t[1];$('oStatus').className='ostat '+t[0]}
+  if($('btnSetup'))$('btnSetup').disabled=st!=='connected';
+}
+function bindObs(){
+  $('obsCard').style.display='';
+  const c=Sync.cfg||{};$('oPort').value=c.port||4455;$('oPw').value=c.password||'';$('oUrl').value=c.overlayUrl||'';
+  $('btnObs').onclick=async()=>{
+    const cfg={port:+$('oPort').value||4455,password:$('oPw').value,overlayUrl:$('oUrl').value.trim()};
+    showObs('connecting');try{await chrome.runtime.sendMessage({type:'setCfg',cfg})}catch(_){}
+  };
+  $('btnSetup').onclick=async()=>{
+    $('btnSetup').disabled=true;
+    try{const r=await chrome.runtime.sendMessage({type:'setupOBS'});
+      if(r&&r.ok){toast('Scoreboard added to “'+r.scene+'” in OBS');showObs('connected','Scoreboard added to the “'+r.scene+'” scene')}
+      else toast((r&&r.error)||'Could not set up OBS')}
+    catch(e){toast('Could not set up OBS')}
+    $('btnSetup').disabled=Sync.obsStatus!=='connected';
+  };
+  showObs(Sync.obsStatus);
+}
+function overlayHint(st){
+  const h=stage.querySelector('#ovHint');if(!h)return;
+  if(st==='connected'){h.remove();return}
+  const msg={'wrong-password':'Oche Live: OBS rejected the WebSocket password – click “Add scoreboard to OBS” in the extension again.',
+    'needs-password':'Oche Live: OBS needs a WebSocket password – set it in the extension.'}[st]||'Oche Live: waiting for OBS WebSocket (Tools → WebSocket Server Settings → Enable).';
+  h.textContent=msg;
+}
+
+/* ---------- boot ---------- */
+(async()=>{
+  if(VIEW!=='control')buildOverlay();
+  const saved=await Sync.init();
+  if(saved&&saved.players&&saved.settings){state=saved;state.settings={...defaults(),...saved.settings}}
+  $('conn').classList.toggle('live',Sync.server);
+  $('conn').querySelector('span').textContent=Sync.server?'Live sync to server':'Local mode';
+  if(VIEW==='overlay'){
+    fitOverlay();addEventListener('resize',fitOverlay);
+    if(Sync.mode==='obs'){const h=document.createElement('div');h.id='ovHint';h.className='ovhint';stage.appendChild(h);
+      setTimeout(()=>{if(Sync.obsStatus!=='connected')overlayHint(Sync.obsStatus)},4000)}
+    renderOverlay(state);Sync.subscribe(s=>{state=s;renderOverlay(s)},st=>{if(st==='connected'||stage.querySelector('#ovHint')?.textContent)overlayHint(st)});return;
+  }
+  buildControls();fillSettings();renderLinks();
+  if(Sync.mode==='ext')bindObs();
+  if(Sync.mode==='server'||Sync.mode==='ext')Sync.subscribe(s=>{if(s.from===CLIENT||!s.settings)return;state=s;state.settings={...defaults(),...s.settings};history=[];render();fillSettings()},showObs);
+  if(VIEW==='both'){const ro=new ResizeObserver(fitPreview);ro.observe($('pvIn'));fitPreview()}
+  render();
+})();
+}
